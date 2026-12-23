@@ -1,0 +1,10 @@
+[cuda_restOfYourLife_ai_version]
+start_time: 2026-03-11 23:40:25
+end_time: 2026-03-11 23:40:28
+image_size: 600x600
+configured_spp: 1000
+effective_spp: 961
+max_depth: 50
+kernel_ms: 3016.2
+wall_clock_ms: 3536.32
+
