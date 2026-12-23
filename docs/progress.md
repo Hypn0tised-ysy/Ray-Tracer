@@ -1,0 +1,94 @@
+# 项目进度与 Roadmap
+
+**2026-12-23 · M0 / Task 02 验收通过，M1 未开始。** 验收时分支为 `volumn-cloud-rendering`，HEAD 为 `79efd8d`；[新渲染器](../volumn-cloud-renderer/) 当时尚未提交。后续以实际 Git 状态为准。
+
+## 新会话从这里开始
+
+先读 [AGENTS.md](../AGENTS.md) 和 [决策记录](decisions.md)，再看 [M0 最终验收](#m0-最终验收)。分支与副本已存在，**不要重复初始化**。从 [独立 CMake](../volumn-cloud-renderer/CMakeLists.txt)、[参数入口](../volumn-cloud-renderer/main.cpp#L98) 和 [测试目录](../volumn-cloud-renderer/tests/) 核对当前实现。算法评审参照 [数学约定](math-conventions.md)。
+
+## 已完成记录
+
+| 时间 / 阶段 | 产出与证据 | 验证边界 |
+|---|---|---|
+| Task 01 之前 · 教程三册 | 已有独立的三套 CPU 源码；第三册可渲染带玻璃球和面灯的 Cornell Box，第二册保留多场景及烟雾样例。另有 CUDA 目标。 | 教程完成不表示全部分支正确；CPU 是串行渲染。 |
+| 2026-12-23 · Task 01 架构评审 | 已记录 [核心类](architecture-review.md#12-核心类函数和职责)、[像素调用链](architecture-review.md#3-从-main-追到一个像素)、介质分析、风险、接口草案、官方场景参数与阶段验收。 | 检查了 PBRT 源码与场景文本，未读取实际云网格、未渲染 PBRT 参考图。 |
+| 2026-12-23 · 构建及回归基线 | 根 CMake Release 四目标均链接；原版 `nextWeek 5` 运行。临时降配 64×64、4 spp、深度 8 的 Cornell Box 两次字节一致，Cornell Smoke 生成完整 PPM。[命令、环境、校验值](architecture-review.md#21-原项目和降配测试) | 原项目注册 0 个 CTest；未运行 GPU 内核。小图由临时编译得到，不代表已有 CLI。 |
+| 2026-12-23 · 定向验证 | [探针及结果](architecture-review.md#22-定向探针能出图不代表路径正确) 覆盖自由程、BVH、介质链接、散射起点、AABB、镜头、ODR、图像所有权和输出。 | 已复现不等于已修复；这些临时探针还不是仓库测试套件。 |
+| 2026-12-23 · 交接 | 确定新分支、独立目录及复制方式；完成协作指南、决策记录、数学约定和本路线图。 | M0 仅有指引，没有创建分支、目录或修改功能源码。 |
+
+## Task 02 / M0 验收清单
+
+- [x] 从 `main` 建立指定分支；第三册全部 21 个文件初始复制到新目录顶层，记录首次 `diff -qr` 一致的结果。
+- [x] 新目录可不依赖 NVCC 单独构建。核实 include 实际指向副本，第三方 stb 只有一处实现，双翻译单元链接通过，旧源码未改。
+- [x] 新入口支持宽度、spp、深度和种子；默认保留旧配置。相同工具链与旧随机序列下对照第 2 节 Cornell 小图，核对 16,384 个相机样本、PPM 内容与重复性。
+- [x] 注册并运行 CTest，列出测试数、失败和未覆盖项；错误参数非零退出，图像与诊断分流。未换 RNG、未改积分器。
+- [x] 统计探针区分直接介质异常、单叶 BVH 缺陷消失和其他偏差；两个探针继承 Sanitizer 配置。链接探针能拒绝编译错误和无关符号。
+- [x] 链接探针仅接受无参构造函数未定义，拒绝同名重载单独或同时未定义。
+
+## 已知问题与跟踪阶段
+
+下表指新实现需避免或修复的问题，不要求回改历史快照。完整位置与触发条件见 [评审第 4 节](architecture-review.md#4-介质专项审查) 和 [第 5 节](architecture-review.md#5-质量清单与优先级)。
+
+| 跟踪点 | 现状 | 验证节点 |
+|---|---|---|
+| 构建隔离 | 第三册头文件跨册引用；双翻译单元链接报 76 条重复定义；根配置强制 CUDA | M0：独立配置、编译、链接与输出回归 |
+| 几何与资源 | 运动球负方向包围盒、平行 slab、四分之一镜头、纹理拷贝 double-free 均有反例 | M2：解析射线、采样矩、ASan |
+| 光照估计 | 混合方向采样不是独立 NEE；空灯列表、变换灯、非零 fuzz 不能按通用 BSDF 处理 | M3、M8：无灯、Delta、显式连接与重复计数 |
+| 体事件 | 第二册续射线起点错误，第三册实例化介质缺 `sphere_pdf` 构造定义。单叶 BVH 使测试碰撞率从 0.631555 变为 0.863925，理论应为 0.632121 | M2 检查叶节点；M4 验证事件位置、概率与几何遍历无关 |
+| 实验条件 | 本地尚无 Disney Cloud 数据或 PBRT 参考图；历史 GPU 耗时不是受控实验 | M9–M11：资产与版本、相机光照对齐、线性参考及公平计时 |
+
+## 持续路线图
+
+保留所有阶段，完成后更新状态并追加日期、版本、验证证据和遗留项，不删除既往成果。下列是建议顺序，不代表已批准执行全部内容。详细前置依赖、测试和风险见 [评审第 8 节](architecture-review.md#8-开发里程碑与验收)。
+
+| 里程碑 | 可交付结果 | 状态 |
+|---|---|---|
+| Task 01 | 旧项目评审、实测基线与交接文档 | 已完成 |
+| M0 / Task 02 | 独立副本、CPU 构建与可复现回归 | 已完成，验收通过 |
+| M1 | 分离 Camera、Film、Scene、Integrator 和渲染循环 | 未开始 |
+| M2 | 显式 Sampler、几何及所有权修复 | 未开始 |
+| M3 | 表面 BSDF、光源与显式 NEE | 未开始 |
+| M4 | 均匀介质、自由程和独立透射率 | 未开始 |
+| M5 | HG、体积路径追踪和多重散射 | 未开始 |
+| M6 | 稠密标量场、三线性插值与 Ray Marching | 未开始 |
+| M7 | 全局 Majorant、Delta / Ratio Tracking | 未开始 |
+| M8 | 适用策略间的 MIS 与对照实验 | 未开始 |
+| M9 | NanoVDB 接入与 Disney Cloud 小图对齐 | 未开始 |
+| M10 | 局部 Majorant Grid 与 3D DDA | 未开始 |
+| M11 | 多线程 CPU、完整云图与论文实验 | 未开始 |
+
+## 后续更新记录
+
+在此按时间追加：**日期 · 任务 / 版本 · 实际改动 · 验证命令与结果 · 未解决项 / 下一步**。保留失败实验和被替代的结论，注明原因；不把未经复测的推断标为通过。
+
+### M0 首轮验收
+
+**2026-12-23 · Codex 独立复核**。依据 [Task 01 §7.4](architecture-review.md#74-deepseek-实现指引m0)。[DeepSeek 实施记录](deepseek_progress.md) 保存了初次复制时的 `diff -qr` 结果；本次用 reflog 确认从 main 建分支，核实 21 个原文件均在副本顶层（11 个仍逐字节相同）。`git diff main -- src CMakeLists.txt` 为空。根脚本迁移另见实施记录，不属于新 CPU 构建入口。
+
+| 独立检查 | 结果 |
+|---|---|
+| [独立构建命令](../AGENTS.md#构建与验证)，PATH 限为 `/usr/bin:/bin`，分别指定 GCC 11.4 和 Clang 14 | 两套全新 Release 构建均为 CTest 6/6：4 个常规回归、2 个已知缺陷复现。依赖文件只引用副本和共享 stb；`nm` 确认 stb 实现在单个目标文件中。 |
+| [原版小图](architecture-review.md#21-原项目和降配测试) 对比新版 `64 4 8 1` | `cmp` 一致，SHA-256 与原记录相同。P3 共 4,096 像素，3,458 非黑，通道均在 0–255。另用 GCC `--coverage -O0` + gcov 实测 [getSampleRay](../volumn-cloud-renderer/camera.h#L173) 调用 16,384 次。 |
+| CLI 与诊断 | 省略 seed 与显式 1 一致，123 同种子重复一致、124 不同；5 与 4 spp 一致，宽度 4 时默认参数与显式 961 spp、深度 50、seed 1 一致。额外 43 组非法输入均返回 1、stdout 为空、stderr 有用法。未跑默认大图。 |
+| GCC Debug + ASan/UBSan | 4 个常规测试及一次地球贴图加载与析构通过。环境不支持 LeakSanitizer，复跑设 `ASAN_OPTIONS=detect_leaks=0`，未验证泄漏。两个外部探针未继承构建参数，见下。原有 [AABB 警告](../volumn-cloud-renderer/aabb.h#L40) 留至 M2。 |
+
+**给 DeepSeek 的复验要求：仅调整测试和构建，不提前修介质算法。** 原始探针确实复现了两个旧缺陷；以下反例只在临时副本中注入，却也被判为通过。
+
+1. **统计探针**：[C++ 判定](../volumn-cloud-renderer/tests/expected_fail_medium_statistics.cpp#L40) 把任一超差标记为已知错误，[脚本](../volumn-cloud-renderer/tests/check_medium_statistics_expected_failure.cmake#L30) 只要求非零和通用标记。原样 200,000 次直接 / 单叶 BVH 为 0.631555 / 0.863925；让单叶只查一次、同时把自由程乘 2 后，两者均为 0.394055，脚本仍返回 0。应先要求直接查询符合 `1-exp(-1)`，仅将 BVH 符合双采样特征 `1-exp(-2)` 的情况判为该已知缺陷，分别按二项标准误设容差。其他偏差、异常退出或缺陷消失均应触发复查。
+2. **链接探针**：[脚本](../volumn-cloud-renderer/tests/check_medium_link_expected_failure.cmake#L8) 合并编译与链接，只匹配构造函数名。把 [构造声明](../volumn-cloud-renderer/pdf.h#L22) 临时改成 `= delete` 后，编译已失败，测试仍通过。应先要求编译成功，再验证仅因目标构造函数未定义而链接失败。其他编译或链接错误不得放行。
+3. **共用构建配置**：两脚本直接调用编译器；加 `-DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"` 后统计探针缺 `__asan_*` 符号，链接探针还会掩盖这些额外错误。建议用继承项目参数的 CMake 目标，预期链接失败的目标排除出默认构建。复验时保留正常 Release 6/6，并确认上述反例能使对应测试失败。
+
+### Task 02.1 复验
+
+**2026-12-23 · Codex 独立复验**。按 [DeepSeek 记录](deepseek_progress.md) 的配置在全新目录构建，执行 `ctest --test-dir "$B" -V -j3 --no-tests=error`。GCC 11.4 Release、Clang 14 Release、GCC Debug + ASan/UBSan 均 6/6；只含新目录和已跟踪 stb 的 Ninja 临时工程也为 6/6。四份 Cornell 小图均与首轮原版 `cmp` 一致。两个探针的编译和链接命令均已包含 Sanitizer 参数；本环境仍关闭泄漏检测。此次未改功能源码。
+
+- **已通过**：临时副本中复现首轮错误自由程、仅消除 BVH 双采样、BVH 错用逻辑与，探针依次返回 10、11、12，CTest 均正确失败。构造函数 `= delete`、额外无关未定义函数、构造函数已有定义也均被拒绝。
+- **尚未通过**：[链接判定第 38 行](../volumn-cloud-renderer/tests/check_medium_link_expected_failure.cmake#L38) 只检查名字子串。将 [声明](../volumn-cloud-renderer/pdf.h#L22) 临时换成 `sphere_pdf(int = 0);`，或保留无参声明并另声明及调用未定义的 `sphere_pdf(int)`，链接器分别报告仅缺有参、同时缺两个重载；两次 CTest 都错误返回 0。应逐条提取未定义符号，精确比较完整的 `sphere_pdf::sphere_pdf()`。临时验证精确匹配后，两反例均返回 8，原样仍返回 0。无需修改渲染算法。
+- **提交范围**：M0 渲染器共 34 个文件，共享依赖已跟踪。脚本迁移是另一项工作；[忽略规则](../.gitignore#L1) 的 `build/` 也匹配 [迁移后的构建脚本](../script/build/build.sh)。若要提交迁移，应同时核实旧路径删除和新路径入库，避免只提交删除。不要将日志、图片或其他实验目录混入 M0。
+
+### M0 最终验收
+
+**2026-12-23 · Codex 复核通过**。对比上一轮副本，新渲染器仅改动了[链接探针的签名匹配](../volumn-cloud-renderer/tests/check_medium_link_expected_failure.cmake#L38)。在 Ninja 临时副本中分别注入仅缺有参构造、无参与有参同时缺失，CTest 均拒绝并返回 8；恢复原样只缺无参构造时返回 0。
+
+- GCC Release 全新构建、Clang Release 和 GCC Debug + ASan/UBSan 增量复测，执行 `ctest --test-dir "$B" -j3 --output-on-failure --no-tests=error` 均为 6/6（关闭泄漏检测）。GCC Release Cornell 小图与第三册原版逐字节一致。两项已知缺陷测试通过意味着正确识别旧问题，不代表介质已修复。
+- [忽略规则](../.gitignore#L1) 现为 `/build/`，三个迁移脚本均可被 Git 收录。验收时 `out/build/` 下另有 115 个未跟踪构建产物；提交时按路径选择，不混入生成文件、日志和实验目录。下一阶段为 M1 职责拆分。
