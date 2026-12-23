@@ -1,0 +1,14 @@
+nohup: ignoring input
+==========================================
+运行程序: cuda_restOfYourLife
+输出图像: output.ppm
+==========================================
+
+
+real	8m34.040s
+user	8m32.703s
+sys	0m0.557s
+
+✓ 渲染完成！
+图像文件大小: 3.2M
+输出路径: /home/hypnotised/Desktop/projects/myRayTracer/output.ppm
