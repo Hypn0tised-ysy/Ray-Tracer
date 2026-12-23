@@ -32,7 +32,7 @@ elif [ -f "$EXECUTABLE" ]; then
     EXEC_PATH="$EXECUTABLE"
 else
     echo "❌ 错误：找不到可执行文件 $EXECUTABLE"
-    echo "请确保已运行 build.sh 脚本进行编译"
+    echo "请确保已运行 script/build/build.sh 脚本进行编译"
     echo ""
     echo "搜索位置："
     echo "  - build/$EXECUTABLE"
