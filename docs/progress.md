@@ -1,10 +1,10 @@
 # 项目进度与 Roadmap
 
-**2026-12-23 · M0 / Task 02 验收通过，M1 未开始。** 验收时分支为 `volumn-cloud-rendering`，HEAD 为 `79efd8d`；[新渲染器](../volumn-cloud-renderer/) 当时尚未提交。后续以实际 Git 状态为准。
+**2026-12-25 · M1 / Task 03.1 验收通过，M2 未开始。** 对照版本为 M0 提交 `b528a55`；验收对象是 `volumn-cloud-rendering@48ea945` 上的未提交实现。
 
 ## 新会话从这里开始
 
-先读 [AGENTS.md](../AGENTS.md) 和 [决策记录](decisions.md)，再看 [M0 最终验收](#m0-最终验收)。分支与副本已存在，**不要重复初始化**。从 [独立 CMake](../volumn-cloud-renderer/CMakeLists.txt)、[参数入口](../volumn-cloud-renderer/main.cpp#L98) 和 [测试目录](../volumn-cloud-renderer/tests/) 核对当前实现。算法评审参照 [数学约定](math-conventions.md)。
+先读 [AGENTS.md](../AGENTS.md) 和 [决策记录](decisions.md)，再看 [M1 最终验收](#m1-最终验收)。分支与副本已存在，**不要重复初始化**。从 [独立 CMake](../volumn-cloud-renderer/CMakeLists.txt)、[参数入口](../volumn-cloud-renderer/main.cpp#L77)、[渲染循环](../volumn-cloud-renderer/render.cpp#L38) 和 [测试目录](../volumn-cloud-renderer/tests/) 核对当前实现。算法评审参照 [数学约定](math-conventions.md)。
 
 ## 已完成记录
 
@@ -45,7 +45,7 @@
 |---|---|---|
 | Task 01 | 旧项目评审、实测基线与交接文档 | 已完成 |
 | M0 / Task 02 | 独立副本、CPU 构建与可复现回归 | 已完成，验收通过 |
-| M1 | 分离 Camera、Film、Scene、Integrator 和渲染循环 | 未开始 |
+| M1 | 分离 Camera、Film、Scene、Integrator 和渲染循环 | 已完成，验收通过 |
 | M2 | 显式 Sampler、几何及所有权修复 | 未开始 |
 | M3 | 表面 BSDF、光源与显式 NEE | 未开始 |
 | M4 | 均匀介质、自由程和独立透射率 | 未开始 |
@@ -68,7 +68,7 @@
 | 独立检查 | 结果 |
 |---|---|
 | [独立构建命令](../AGENTS.md#构建与验证)，PATH 限为 `/usr/bin:/bin`，分别指定 GCC 11.4 和 Clang 14 | 两套全新 Release 构建均为 CTest 6/6：4 个常规回归、2 个已知缺陷复现。依赖文件只引用副本和共享 stb；`nm` 确认 stb 实现在单个目标文件中。 |
-| [原版小图](architecture-review.md#21-原项目和降配测试) 对比新版 `64 4 8 1` | `cmp` 一致，SHA-256 与原记录相同。P3 共 4,096 像素，3,458 非黑，通道均在 0–255。另用 GCC `--coverage -O0` + gcov 实测 [getSampleRay](../volumn-cloud-renderer/camera.h#L173) 调用 16,384 次。 |
+| [原版小图](architecture-review.md#21-原项目和降配测试) 对比新版 `64 4 8 1` | `cmp` 一致，SHA-256 与原记录相同。P3 共 4,096 像素，3,458 非黑，通道均在 0–255。另用 GCC `--coverage -O0` + gcov 实测 M0 版本 `Camera::getSampleRay` 调用 16,384 次。 |
 | CLI 与诊断 | 省略 seed 与显式 1 一致，123 同种子重复一致、124 不同；5 与 4 spp 一致，宽度 4 时默认参数与显式 961 spp、深度 50、seed 1 一致。额外 43 组非法输入均返回 1、stdout 为空、stderr 有用法。未跑默认大图。 |
 | GCC Debug + ASan/UBSan | 4 个常规测试及一次地球贴图加载与析构通过。环境不支持 LeakSanitizer，复跑设 `ASAN_OPTIONS=detect_leaks=0`，未验证泄漏。两个外部探针未继承构建参数，见下。原有 [AABB 警告](../volumn-cloud-renderer/aabb.h#L40) 留至 M2。 |
 
@@ -92,3 +92,36 @@
 
 - GCC Release 全新构建、Clang Release 和 GCC Debug + ASan/UBSan 增量复测，执行 `ctest --test-dir "$B" -j3 --output-on-failure --no-tests=error` 均为 6/6（关闭泄漏检测）。GCC Release Cornell 小图与第三册原版逐字节一致。两项已知缺陷测试通过意味着正确识别旧问题，不代表介质已修复。
 - [忽略规则](../.gitignore#L1) 现为 `/build/`，三个迁移脚本均可被 Git 收录。验收时 `out/build/` 下另有 115 个未跟踪构建产物；提交时按路径选择，不混入生成文件、日志和实验目录。下一阶段为 M1 职责拆分。
+
+### M1 首轮验收
+
+**2026-12-25 · 有条件通过**。对照 [M1 目标](architecture-review.md#8-开发里程碑与验收) 和 [实施记录](deepseek_progress.md)。[Camera](../volumn-cloud-renderer/camera.h#L67) 已不查询场景、不输出图像；[场景工厂](../volumn-cloud-renderer/scene.cpp#L10)、[递归积分](../volumn-cloud-renderer/legacy_surface_integrator.cpp#L12)、[渲染循环](../volumn-cloud-renderer/render.cpp#L38) 和 [线性 Film](../volumn-cloud-renderer/film.h#L25) 已分开。当前直接接收具体的 LegacySurfaceIntegrator 对 M1 足够，不要求提前建立多态体系或实现 M2。
+
+| 独立验证 | 结果 |
+|---|---|
+| 全新 Ninja 构建，运行 `ctest --test-dir "$B" -j3 --output-on-failure --no-tests=error` | GCC 11.4、Clang 14 的 Release 和 GCC Debug + ASan/UBSan 各 7/7（5 项常规、2 项旧缺陷复现）。关闭泄漏检测；未跑默认大图。7 个拆分相关头文件分别独立编译通过。 |
+| 从 `git archive b528a55 volumn-cloud-renderer src/external` 独立构建 M0 | 12 组 CLI 的 PPM 均与 M1 逐字节相同，覆盖省略参数、非平方 spp、深度 1 和多个 seed。基线 `64 4 8 1` 仍为 16,384 条主射线。 |
+| 临时副本记录每条主射线的起点、方向、时间、样本线性 RGB 及每像素线性均值 | `64 4 8 1`、`19 10 12 123`、`5 1000 5 0`、`32 9 8 7`（末组两版均改为宽高比 1.6、光圈角 1.5°）。共 49,418 条主射线和 5,122 个像素的记录逐字节相同；各像素实际计数正确。另测 HDR 值在输出后不变、Film 越界和尺寸不匹配均按预期抛异常。 |
+
+**给 DeepSeek 的修复与复验范围**（不换 RNG、不改积分器或原有取整行为）：
+
+1. **P1 · 消除重复采样状态。** [相机初始化](../volumn-cloud-renderer/camera.h#L57) 缓存分层边长与倒数，[render](../volumn-cloud-renderer/render.cpp#L40) 比较的是公开的 spp 字段，实际循环却读取缓存。用 4 spp 创建 2×2 相机，复用同一相机只把配置改为 9 spp 会抛异常；同步将相机公开字段改为 9 后检查通过，新的 Film 每像素却只收到 4 个样本。重新初始化才变成 9。现有 CLI 每次新建相机，不触发。建议只在渲染循环按配置计算一次分层边长与倒数，移除相机的 spp 及相关缓存。用同一相机、独立 Film 和常量背景分别渲染请求 4、9、10 spp，逐像素断言 4、9、9，检查线性均值不变。现有 [组件测试](../volumn-cloud-renderer/tests/m1_components_test.cpp#L30) 未实际调用 render。
+2. **P2 · 入口处理 Film 分配失败。** [Film 构造](../volumn-cloud-renderer/film.h#L14) 需要整图内存，[入口](../volumn-cloud-renderer/main.cpp#L75) 未处理异常。实测 `2147483647 1 1 1` 抛 `std::length_error`；限制进程地址空间为 96 MiB 后 `2048 1 1 1` 抛 `std::bad_alloc`，均以 SIGABRT 结束。建议在应用边界捕获并向 stderr 报告尺寸和原因，以正常非零状态退出、stdout 为空。测试应区分正常错误退出和信号中止；不要求硬编码分辨率上限。
+
+
+### Task 03.1：M1 首轮验收问题修复
+
+**2026-12-25 · DeepSeek 实施记录。** 按 [M1 首轮验收](#m1-首轮验收) 的 P1/P2 修复：移除 Camera 的 spp/分层缓存，改由 `render` 从 `RenderConfig` 计算 legacy 分层网格；入口捕获 Film 容量与分配异常并正常非零退出；新增实际 `render` 采样组件断言和分配失败测试。详见 [DeepSeek 实施记录](deepseek_progress.md#2026-12-25--task-031m1-首轮验收问题修复)。
+
+- Release CTest 8/8 通过（原有 7 项 + `film_allocation_errors_exit_cleanly`）；Debug + ASan/UBSan 8/8（受限地址空间子用例因 ASan shadow memory 冲突跳过）。
+- Cornell `64 4 8 1` 基线 SHA-256 保持 `5ab883ea9d81a6107c624947f7ad2f5d3e5572752600784f200821cb42481463`；未改 RNG、积分器、未进入 M2。
+- `2147483647 1 1 1` 与 96 MiB 限制下 `2048 1 1 1` 均正常退出 1、stdout 为空、stderr 报告尺寸与异常原因；故障注入确认 SIGABRT 会被测试拒绝。
+
+### M1 最终验收
+
+**2026-12-25 · Codex 独立复验通过。** 首轮 P1、P2 均已解决。以下结论针对 M1 职责拆分与兼容性，不表示旧版介质和几何缺陷已修复。
+
+- **采样预算**：[渲染循环](../volumn-cloud-renderer/render.cpp#L46) 只从 RenderConfig 计算分层网格。独立探针复用同一台只初始化一次的 5×5 相机，逐次换用空 Film；请求 4、9、10、1、1000、16、4 spp，逐像素实收 4、9、9、1、961、16、4，HDR 常量背景均值不变。0 和 −1 被拒绝且未累积样本。非平方向下取整是保留的 M0 行为。
+- **分配失败**：[应用入口](../volumn-cloud-renderer/main.cpp#L83) 对超大容量和 96 MiB 地址空间限制下的 2048² 分配失败均返回 1，stdout 为空，stderr 有尺寸和原因。对两个子用例分别注入“打印预期错误后 SIGABRT”，[检查脚本](../volumn-cloud-renderer/tests/check_allocation_errors.cmake#L16) 均正确拒绝。
+- **回归**：全新 Ninja 构建，执行 `ctest --test-dir "$B" -j3 -V --no-tests=error`，GCC 11.4 Release、Clang 14 Release、GCC Debug + ASan/UBSan 各 8/8。两套 Release 均执行内存限制测试；Sanitizer 组跳过 96 MiB 子用例，并关闭泄漏检测。未运行默认大图。
+- **数值对照**：重跑[首轮](#m1-首轮验收)的 12 组 CLI 和 4 组逐样本对照。PPM、49,418 条主射线的起点、方向、时间和线性 RGB 贡献，以及 5,122 个像素的线性均值均与 M0 逐字节一致。下一阶段是 M2，仍需单独指定开发范围。

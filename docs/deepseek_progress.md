@@ -183,6 +183,78 @@ ASAN_OPTIONS=detect_leaks=0 ctest --test-dir "$D/build" --output-on-failure --no
 - 全新临时目录 Release 构建与 CTest：6/6 通过，Cornell 回归哈希保持不变。
 - 本轮仅修改链接探针脚本与 `.gitignore`，未修改渲染算法、未进入 M1。
 
+## 2026-12-25 · M1 职责拆分
+
+依据 [架构评审第 8 节](architecture-review.md#8-开发里程碑与验收) 的 M1 验收要求，在 `volumn-cloud-renderer/` 内拆分渲染职责；本轮未更换 RNG、未修改材质/积分算法、未进入 M2。
+
+### 实现内容
+
+- 新增 [render_config.h](../volumn-cloud-renderer/render_config.h)、[camera_sample.h](../volumn-cloud-renderer/camera_sample.h)，将渲染参数与相机样本从 Camera/入口中独立出来。`CameraSample` 的 `filmX/filmY` 相对 (0,0) 像素中心，保留 `lensU/lensV/time`。
+- 新增 [film.h](../volumn-cloud-renderer/film.h)：`Film` 按像素累积线性辐亮度，提供 `addSample`、`mean`（不做 gamma，未采样像素返回黑色）、`sampleCount` 与 `writePPM`（通过原有 `write_color` 编码到显示空间）。PPM 头部和像素输出格式与原实现一致。
+- 新增 [scene.h](../volumn-cloud-renderer/scene.h) / [scene.cpp](../volumn-cloud-renderer/scene.cpp)：将 Cornell Box 的 world、lights 与相机工厂从 `main.cpp` 原顺序搬移；保留 world 中带 `diffuse_light` 的灯 quad 和 lights 中带空材质的灯 quad 两套对象。`Scene` 独立保存 `background`。
+- 新增 [legacy_surface_integrator.h](../volumn-cloud-renderer/legacy_surface_integrator.h) / [legacy_surface_integrator.cpp](../volumn-cloud-renderer/legacy_surface_integrator.cpp)：原 `Camera::ray_color` / `scattered_color` 迁移为 `LegacySurfaceIntegrator::Li`，保留 `record.material->emitted`、`Scatter`、`skip_pdf`、`hittable_pdf`、`mixture_pdf`、`generate`、`value`、`Scatter_pdf` 的调用次序和深度边界（`depth <= 0` 返回黑色）。
+- 新增 [render.h](../volumn-cloud-renderer/render.h) / [render.cpp](../volumn-cloud-renderer/render.cpp)：提取渲染循环与 legacy CameraSample 生成。样本次序保持为分层 x、分层 y、可选 defocus disk 拒绝采样、time；`std::srand(config.seed)` 在渲染开始时调用；逐像素逐样本写入 Film，结束时由 Film 输出 PPM。
+- 修改 [camera.h](../volumn-cloud-renderer/camera.h)：移除 world/lights 依赖、输出流、渲染函数及 `ray_color/scattered_color` 等积分逻辑，只保留相机初始化、采样网格信息与纯几何 `generateRay(CameraSample)`；移除不再使用的旧背景辅助函数。`initialize()` 改为 public 供场景工厂和组件测试调用，并增加宽高/分层 grid/倒数平方根等只读查询。
+- 修改 [main.cpp](../volumn-cloud-renderer/main.cpp)：参数解析改用 `RenderConfig`，场景和相机构造后调用 `render`，最后 `film.writePPM(std::cout)`；非法参数仍返回 1，stdout 为空，stderr 输出用法。
+- 修改 [CMakeLists.txt](../volumn-cloud-renderer/CMakeLists.txt) 与 [odr_headers.h](../volumn-cloud-renderer/tests/odr_headers.h)，将新增源文件加入 `volume_cloud_core`，增加 M1 组件测试目标与 ODR 头文件覆盖。
+- 新增 [m1_components_test.cpp](../volumn-cloud-renderer/tests/m1_components_test.cpp)：检查 Film 线性均值与显示编码、未采样像素、Camera 主射线/镜头射线/时间传递，以及 `LegacySurfaceIntegrator` 的背景和深度 0 边界。
+
+### 验证命令与结果
+
+在全新临时目录执行 Release 配置、构建和 CTest；清理 Camera 死代码后增量重建复测：
+
+```bash
+D=$(mktemp -d)
+cmake -S volumn-cloud-renderer -B "$D/build" -DCMAKE_BUILD_TYPE=Release
+cmake --build "$D/build" --parallel 3
+ctest --test-dir "$D/build" --output-on-failure --no-tests=error
+```
+
+- 7/7 测试通过：原有 6 项（ODR、Cornell 回归、同 seed 重复性、非法参数、两个已知缺陷探针）加新增 `m1_film_camera_integrator_contract`。
+- 单独运行 `volumn-cloud-renderer 64 4 8 1` 的 PPM SHA-256 为 `5ab883ea9d81a6107c624947f7ad2f5d3e5572752600784f200821cb42481463`，与 M0 基线一致。
+- 仍有既有 `aabb::get_axis_interval` 返回临时对象引用警告，按计划留至 M2；未修改几何、材质、介质或 RNG。
+- 本轮未运行默认 600×600 / 1000 spp 大图，未运行 ASan/UBSan；已保留旧算法缺陷与预期失败探针的原有行为。
+
+### 工作区备注
+
+- `.gitignore` 保留此前本地未提交的 `/docs/毕业设计/` 与 `/wdas_cloud/` 忽略规则，防止毕业设计目录和云数据目录进入版本控制；该项不属于 M1 渲染源码改动。
+- 未执行 Git 提交或推送。
+
+## 2026-12-25 · Task 03.1：M1 首轮验收问题修复
+
+依据 [M1 首轮验收](progress.md#m1-首轮验收) 的 P1/P2 要求修复；本轮不换 RNG、不修改积分算法、不进入 M2。
+
+### 实现内容
+
+1. **消除 Camera 的重复采样状态**
+   - [camera.h](../volumn-cloud-renderer/camera.h)：移除 `sample_per_pixel`、`sqrt_spp` / `reciprocal_sqrt_spp` 缓存以及 `stratifiedGridSize` / `reciprocalSqrtSpp` 查询接口；`initialize()` 只初始化和相机相关的几何参数。
+   - [scene.cpp](../volumn-cloud-renderer/scene.cpp)：构造 Cornell 相机时不再写入相机 spp。
+   - [render.cpp](../volumn-cloud-renderer/render.cpp)：`RenderConfig` 成为唯一采样预算来源；在渲染循环前按 `int(std::sqrt(config.sample_per_pixel))` 和 `1.0 / sqrt_spp` 计算 legacy 分层网格，并将倒数传入 `sampleLegacyCamera`。随机数调用次序（x 分层随机、y 分层随机、可选 defocus disk、time）及平方取整行为保持不变，并校验 `sample_per_pixel` 为正。
+   - [m1_components_test.cpp](../volumn-cloud-renderer/tests/m1_components_test.cpp)：复用同一个 `Camera`，每次构造独立 `Film`，对常量背景分别以 `RenderConfig` 请求 4、9、10 spp 实际调用 `render`；逐像素验证样本数为 4、9、9，线性均值保持背景值。
+2. **Film 分配失败入口处理**
+   - [main.cpp](../volumn-cloud-renderer/main.cpp)：在应用程序入口捕获 `std::bad_alloc` 与 `std::length_error`，向 stderr 报告请求尺寸与异常原因（含 `.what()`），返回正常非零退出码 1，stdout 保持为空，不再触发 SIGABRT。
+   - 新增 [check_allocation_errors.cmake](../volumn-cloud-renderer/tests/check_allocation_errors.cmake) / [run_with_address_limit.sh](../volumn-cloud-renderer/tests/run_with_address_limit.sh)，注册 CTest `film_allocation_errors_exit_cleanly`：验证 `2147483647 1 1 1` 的非法容量和 96 MiB `RLIMIT_AS` 下 `2048 1 1 1` 的内存分配失败均为正常整数非零退出、stdout 为空且 stderr 含尺寸和原因；通过 CMake 调整结果字符串拒绝 `Subprocess aborted` 等信号中止。
+   - [CMakeLists.txt](../volumn-cloud-renderer/CMakeLists.txt) 检测 Sanitizer 编译参数：Sanitizer 构建中 ASan shadow memory 与 `RLIMIT_AS=96MiB` 冲突，故跳过地址空间受限子用例但仍执行非法容量子用例；普通 Release 完整执行两个子用例。
+
+### 验证命令与结果
+
+```bash
+D=$(mktemp -d)
+cmake -S volumn-cloud-renderer -B "$D/build" -DCMAKE_BUILD_TYPE=Release
+cmake --build "$D/build" --parallel 3
+ctest --test-dir "$D/build" --output-on-failure --no-tests=error
+```
+
+- Release：**8/8** CTest 通过（原有 7 项 + 新增 `film_allocation_errors_exit_cleanly`）。
+- Debug + ASan/UBSan（`ASAN_OPTIONS=detect_leaks=0`）：**8/8** 通过（受限地址空间子用例按上述原因跳过，非法容量及原有测试全部执行）。
+- Clang 14 Release：**8/8** 通过（仅有既有 AABB 与 `quad::random` override 警告）。
+- Cornell `64 4 8 1` PPM SHA-256 仍为 `5ab883ea9d81a6107c624947f7ad2f5d3e5572752600784f200821cb42481463`。
+- 错误输出实测：
+  - `2147483647 1 1 1` → 退出码 1，stdout 0 字节，stderr：`Error: invalid film capacity for 2147483647x2147483647: std::length_error (cannot create std::vector larger than max_size())`；
+  - 96 MiB 地址空间限制下 `2048 1 1 1` → 退出码 1，stdout 0 字节，stderr：`Error: unable to allocate film for 2048x2048: std::bad_alloc (std::bad_alloc)`。
+- 故障注入：用打印预期错误信息后执行 `kill -ABRT` 的假渲染器运行分配失败测试脚本，脚本以 `ended abnormally with result 'Subprocess aborted'` 失败，确认会区分正常非零退出与异常中止。
+- 既有 `aabb::get_axis_interval` 警告保留至 M2；未运行默认大图、未提交或推送 Git。
+
 ## 下一步
 
-M0 复验修正已完成，等待确认后再进入 M1（拆分 Film、Scene、Integrator、Camera 与渲染循环）。
+Task 03.1 修复已完成并本地验证，等待 M1 复验确认后再进入 M2（显式 Sampler、几何与所有权修复）。
