@@ -1,6 +1,6 @@
-# DeepSeek 实现进度记录
+# 实施进度记录（Working Progress）
 
-本文件记录 DeepSeek 在新分支上的实际实施过程与验证证据。总体路线图与历史评审仍以 [progress.md](progress.md) 和 [architecture-review.md](architecture-review.md) 为准。
+本文件由 Implementation Agent 维护，记录实现过程与本地验证证据。M0 至 Task 03.1 由 DeepSeek 实施，后续由 Codex 接手并在文末追加。总体路线图与独立验收见 [progress.md](progress.md)，历史设计依据见 [architecture-review.md](architecture-review.md)。
 
 ## 2026-12-23 · M0 Step 1：创建开发分支
 
@@ -255,6 +255,54 @@ ctest --test-dir "$D/build" --output-on-failure --no-tests=error
 - 故障注入：用打印预期错误信息后执行 `kill -ABRT` 的假渲染器运行分配失败测试脚本，脚本以 `ended abnormally with result 'Subprocess aborted'` 失败，确认会区分正常非零退出与异常中止。
 - 既有 `aabb::get_axis_interval` 警告保留至 M2；未运行默认大图、未提交或推送 Git。
 
-## 下一步
+## 下一步（DeepSeek 交接时）
 
 Task 03.1 修复已完成并本地验证，等待 M1 复验确认后再进入 M2（显式 Sampler、几何与所有权修复）。
+
+## 2026-12-25 · Implementation Agent 交接
+
+[M1 最终验收](progress.md#m1-最终验收)已通过，上述等待复验状态已结束。M1 实现提交为 `bed76b3`，实施与验收记录提交为 `34ee771`。本次仅同步文档，未改动渲染器或重跑测试。M2 未开始，等待 Architect Agent 制定具体任务并由项目负责人下达。
+
+## 2026-12-25 · M2：显式 Sampler、几何与资源所有权
+
+**状态：实现完成并通过本地验证，待 Architect Agent 独立验收。** 基于 `volumn-cloud-rendering@34ee771`，按项目负责人指令及[架构评审 M2 条目](architecture-review.md#8-开发里程碑与验收)实施。没有另行指定 RNG 或非平方 spp 策略，下述选择是本次实现，不代表修改架构决策。未提交、未推送。
+
+### 实现范围与数学约定
+
+以下源码路径相对 [volumn-cloud-renderer/](../volumn-cloud-renderer/)。
+
+- **随机流**：[sampler.h](../volumn-cloud-renderer/sampler.h)、[sampling.h](../volumn-cloud-renderer/sampling.h)、`common.h`、`vec3.h`。移除渲染器对全局 rand/srand 的调用。Legacy 使用每实例 128 字节 glibc random_r 状态，保留 M1 串行消耗顺序；结构内有自引用指针，禁止复制和移动。Stratified 使用 SplitMix64，按 seed、像素 (x,y) 和样本编号重新定位，后续维度顺序消费；不声称子流数学独立。高 53 位映射到 [0,1)，取对数用 (0,1)；新模式离散索引拒绝不足整组的余数区间，Legacy 保留旧映射。
+- **相机与预算**：[render.cpp](../volumn-cloud-renderer/render.cpp)、`render.h`、`render_config.h`、`main.cpp`。CLI 在原位置参数后可追加 `--sampler legacy|stratified`。默认 Legacy 保留平方截断与旧运算顺序；Stratified 精确采 N 次。令行数为 floor(sqrt(N))，各行列数相差至多 1；C 列的行高为 C/N、格宽为 1/C，故每格面积为 1/N，格内均匀抖动、等权平均，无缺格。仅对 film 位置分层；两种模式的镜头均改为单位圆盘 r=sqrt(u)、θ=2πv，面积 PDF 为 1/π，修正旧景深偏差。相机仍只负责投影。stderr 报告模式和请求/实际 spp，stdout 仍仅为 PPM。
+- **调用链**：`legacy_surface_integrator.{h,cpp}`、`material.h`、`pdf.h`、`hittable.h`、`hittable_list.h`、`quad.h`、`sphere.h`、`texture.h`、`perlin.h`、`constant_medium.h`。路径流按引用传给散射和方向生成；程序纹理在构造时使用调用者提供的场景流。空灯列表不参与混合，只按材质方向 PDF 采样并除以该密度；非空时仍按完整 1:1 混合密度计权，没有引入 NEE。旧介质探针只借用外部流，调用者须保证其生命周期；未实现 M4 介质接口。
+- **几何**：[aabb.h](../volumn-cloud-renderer/aabb.h)、[bvh.h](../volumn-cloud-renderer/bvh.h)、`sphere.h`、`hittable_list.h`。运动球合并两个时刻的完整包围盒；slab 对 ±0 显式判断闭区间内外，其余分量按原始射线参数直接相除，不归一化方向。非法轴抛异常；空盒、空树不命中，清空列表同时重置包围盒。单叶只查询一次，避免对同一介质重复抽自由程。
+- **资源**：[rtw_image.h](../volumn-cloud-renderer/rtw_image.h)。禁拷贝、可移动。stb 浮点缓冲由带 stbi_image_free 的临时所有者管理，字节转换完成后才替换图像；失败保留原图，移出对象查询为空。使用 size_t 检查大小与计算偏移。
+- **参考位置**：PBRT-v4 [§8.5 分层采样](https://www.pbr-book.org/4ed/Sampling_and_Reconstruction/Stratified_Sampler)、[采样器源码 StartPixelSample](https://github.com/mmp/pbrt-v4/blob/master/src/pbrt/samplers.h)、[圆盘采样](https://www.pbr-book.org/4ed/Sampling_Algorithms/Sampling_Multidimensional_Functions)、[slab 与 NaN](https://www.pbr-book.org/4ed/Shapes/Basic_Shape_Interface)、[BVH 叶遍历](https://www.pbr-book.org/4ed/Primitives_and_Intersection_Acceleration/Bounding_Volume_Hierarchies)。本实现的随机流与非方形格划分并非 PBRT 序列复刻。
+
+### 测试变更与复现
+
+[CMakeLists.txt](../volumn-cloud-renderer/CMakeLists.txt) 与 [tests/](../volumn-cloud-renderer/tests/)：新增 `m2_sampling.cpp`、`m2_geometry.cpp`、`m2_image.cpp`、`test_check.h`，调整 `m1_components_test.cpp`、`odr_headers.h`、`check_invalid_args.cmake`、`check_repeatable.cmake`、`expected_fail_medium_link.cpp`。将历史 `expected_fail_medium_statistics.cpp` 和 `check_medium_statistics_expected_failure.cmake` 的预期失败流程替换为直接运行的[正向统计测试](../volumn-cloud-renderer/tests/medium_statistics.cpp)（旧文件见提交 `34ee771`）。仅此测试定义 sphere_pdf 构造桩，独立链接探针仍验证生产缺陷。
+
+从仓库根目录运行，各组使用全新目录：
+
+```bash
+D=$(mktemp -d)
+cmake -G Ninja -S volumn-cloud-renderer -B "$D/release" -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++
+cmake -G Ninja -S volumn-cloud-renderer -B "$D/clang" -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++
+cmake -G Ninja -S volumn-cloud-renderer -B "$D/san" -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_COMPILER=g++ \
+  -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie" -DCMAKE_EXE_LINKER_FLAGS=-no-pie
+for name in release clang san; do
+  cmake --build "$D/$name" --parallel 3
+  ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 ctest --test-dir "$D/$name" -j3 -V --no-tests=error
+done
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 ctest --test-dir "$D/san" -R '^m2_image$' --output-on-failure --no-tests=error
+"$D/release/volumn-cloud-renderer" 64 10 8 1 --sampler stratified > "$D/stratified.ppm" 2> "$D/stratified.log"
+```
+
+### 实测结果、限制与待验收事项
+
+- 改动前 GCC Release M1 为 8/8。改动后 GCC 11.4 Release、Clang 14 Release、GCC Debug ASan/UBSan 各 **12/12**：11 项正向测试、1 项已知链接缺陷复现。两组 Release 执行 96 MiB 限额子用例，Sanitizer 组跳过该子用例。沙箱内 LeakSanitizer 进程检查失败；经授权在沙箱外单独开启泄漏检查，图像资源测试 1/1 通过，未对全套开启泄漏检查。
+- M1 与三组 M2 默认 `64 4 8 1` 的 PPM SHA-256 均为 `5ab883ea9d81a6107c624947f7ad2f5d3e5572752600784f200821cb42481463`。另以修改前构建的 M1 二进制对比 GCC Release 默认及显式 Legacy，12 组参数输出逐字节一致：`4`、`7 2`、`12 3 1`、`12 4 2 7`、`64 4 8 1`、`19 10 12 123`、`5 1000 5 0`、`32 9 8 7`、`11 8 6 4294967295`、`17 15 9 42`、`23 16 20 2147483648`、`3 25 50 99`。
+- `64 10 8 1` 下 Legacy 实取 9、Stratified 实取 10；每种模式 GCC 与 Clang 的 PPM 各自一致。新模式 12² Cornell 逆像素顺序并在路径间额外消耗随机数，逐像素线性均值不变。两模式各 100 万镜头样本，四象限与矩通过 4 倍标准误检查，E[r²] 分别为 0.499941、0.500190。
+- 20,000 条固定种子射线中 7,671 条命中，BVH 与列表的命中状态、t、位置、迎射线法线及正反面一致。单叶碰撞测试方向模长 1 和 7，每组 200,000 次；直接与 BVH 逐次结果一致。Legacy seed 42 为 0.631555，新流 seed 42、137 分别为 0.632285、0.632045，均在理论 0.632121 ± 0.00431318 内。
+- 临时副本注入单叶双访问、第一象限镜头及重载失败丢弃旧图，单叶统计、几何、采样和资源四项测试均拒绝错误。未更改原三册、CUDA 或云数据。
+- **待复核**：请独立检查 Legacy 兼容范围（Linux/glibc 2.35、默认无景深 Cornell）、新模式随机流与非平方格权重、几何边界和资源生命周期。未验证其他 libc、共面等距命中的统一优先级、默认大图、多线程或完整体积输运。生产 sphere_pdf 无参构造仍缺定义；本次未开展 M3/M4，不以统计探针通过代替介质正确性验收。

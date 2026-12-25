@@ -101,14 +101,15 @@ int main() {
 
   Scene scene;
   scene.background = color3(0.25, 0.5, 0.75);
+  Sampler sampler(1);
   LegacySurfaceIntegrator integrator(1);
-  color3 mirrored = integrator.Li(Ray(point3(0, 0, 0), vec3(0, 0, -1)), scene);
+  const Ray primary(point3(0, 0, 0), vec3(0, 0, -1));
+  color3 mirrored = integrator.Li(primary, scene, sampler);
   if (!near_vec(mirrored, scene.background))
     return fail("LegacySurfaceIntegrator background");
 
   LegacySurfaceIntegrator zeroDepth(0);
-  if (!near_vec(zeroDepth.Li(Ray(point3(0, 0, 0), vec3(0, 0, -1)), scene),
-                color3(0, 0, 0)))
+  if (!near_vec(zeroDepth.Li(primary, scene, sampler), color3(0, 0, 0)))
     return fail("LegacySurfaceIntegrator depth boundary");
 
   Camera renderCamera;

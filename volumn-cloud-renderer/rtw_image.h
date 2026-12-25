@@ -12,10 +12,18 @@
 
 #include <cstdlib>
 #include <iostream>
+#include <limits>
+#include <memory>
+#include <string>
+#include <utility>
 
 class rtw_image {
 public:
-  rtw_image() {}
+  rtw_image() = default;
+  rtw_image(rtw_image const &) = delete;
+  rtw_image &operator=(rtw_image const &) = delete;
+  rtw_image(rtw_image &&) noexcept = default;
+  rtw_image &operator=(rtw_image &&) noexcept = default;
 
   rtw_image(const char *image_filename) {
     // Loads image data from the specified file. If the RTW_IMAGES environment
@@ -55,54 +63,49 @@ public:
               << "'.\n";
   }
 
-  ~rtw_image() {
-    delete[] bdata;
-    std::free(fdata);
-  }
-
+  // Decode and convert into temporary owners. A failed reload leaves the
+  // previous image intact; stb's linear float buffer is not retained.
   bool load(const std::string &filename) {
-    // Loads the linear (gamma=1) image data from the given file name. Returns
-    // true if the load succeeded. The resulting data buffer contains the three
-    // [0.0, 1.0] floating-point values for the first pixel (red, then green,
-    // then blue). Pixels are contiguous, going left to right for the width of
-    // the image, followed by the next row below, for the full height of the
-    // image.
-
-    auto n =
-        bytes_per_pixel; // Dummy out parameter: original components per pixel
-    fdata = stbi_loadf(filename.c_str(), &image_width, &image_height, &n,
-                       bytes_per_pixel);
-    if (fdata == nullptr)
+    int w, h, channels;
+    std::unique_ptr<float, decltype(&stbi_image_free)> pixels(
+        stbi_loadf(filename.c_str(), &w, &h, &channels, bytes_per_pixel),
+        stbi_image_free);
+    if (!pixels || w <= 0 || h <= 0)
       return false;
 
-    bytes_per_scanline = image_width * bytes_per_pixel;
-    convert_to_bytes();
+    const auto maxSize = std::numeric_limits<std::size_t>::max();
+    if (static_cast<std::size_t>(w) > maxSize / bytes_per_pixel / h)
+      return false;
+    const std::size_t size = static_cast<std::size_t>(w) * h * bytes_per_pixel;
+    std::unique_ptr<unsigned char[]> bytes(new unsigned char[size]);
+    for (std::size_t i = 0; i < size; ++i)
+      bytes[i] = float_to_byte(pixels.get()[i]);
+
+    bdata = std::move(bytes);
+    image_width = w;
+    image_height = h;
     return true;
   }
 
-  int width() const { return (fdata == nullptr) ? 0 : image_width; }
-  int height() const { return (fdata == nullptr) ? 0 : image_height; }
+  int width() const { return bdata ? image_width : 0; }
+  int height() const { return bdata ? image_height : 0; }
 
   const unsigned char *pixel_data(int x, int y) const {
-    // Return the address of the three RGB bytes of the pixel at x,y. If there
-    // is no image data, returns magenta.
-    static unsigned char magenta[] = {255, 0, 255};
-    if (bdata == nullptr)
+    static const unsigned char magenta[] = {255, 0, 255};
+    if (!bdata)
       return magenta;
 
     x = clamp(x, 0, image_width);
     y = clamp(y, 0, image_height);
-
-    return bdata + y * bytes_per_scanline + x * bytes_per_pixel;
+    const auto i = static_cast<std::size_t>(y) * image_width + x;
+    return bdata.get() + i * bytes_per_pixel;
   }
 
 private:
-  const int bytes_per_pixel = 3;
-  float *fdata = nullptr;         // Linear floating point pixel data
-  unsigned char *bdata = nullptr; // Linear 8-bit pixel data
-  int image_width = 0;            // Loaded image width
-  int image_height = 0;           // Loaded image height
-  int bytes_per_scanline = 0;
+  static constexpr int bytes_per_pixel = 3;
+  std::unique_ptr<unsigned char[]> bdata;
+  int image_width = 0;
+  int image_height = 0;
 
   static int clamp(int x, int low, int high) {
     // Return the value clamped to the range [low, high).
@@ -114,27 +117,11 @@ private:
   }
 
   static unsigned char float_to_byte(float value) {
-    if (value <= 0.0)
+    if (!(value > 0.0))
       return 0;
     if (1.0 <= value)
       return 255;
     return static_cast<unsigned char>(256.0 * value);
-  }
-
-  void convert_to_bytes() {
-    // Convert the linear floating point pixel data to bytes, storing the
-    // resulting byte data in the `bdata` member.
-
-    int total_bytes = image_width * image_height * bytes_per_pixel;
-    bdata = new unsigned char[total_bytes];
-
-    // Iterate through all pixel components, converting from [0.0, 1.0] float
-    // values to unsigned [0, 255] byte values.
-
-    auto *bptr = bdata;
-    auto *fptr = fdata;
-    for (auto i = 0; i < total_bytes; i++, fptr++, bptr++)
-      *bptr = float_to_byte(*fptr);
   }
 };
 

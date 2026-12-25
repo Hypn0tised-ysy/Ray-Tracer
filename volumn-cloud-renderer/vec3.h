@@ -8,7 +8,6 @@
 #include <iostream>
 #include <ostream>
 
-double constexpr AvoidDivideByZero = 1e-160;
 class vec3 {
 public:
   union {
@@ -34,21 +33,6 @@ public:
     double epsilon = 1e-8;
     return (std::fabs(x) < epsilon) && (std::fabs(y) < epsilon) &&
            (std::fabs(z) < epsilon);
-  }
-
-  static vec3 generate_random_vector() { // 生成[0,1]^3空间内的随机向量
-    return vec3(random_double(), random_double(), random_double());
-  }
-  static inline vec3 generate_random_vector(double min, double max) {
-    return vec3(random_double(min, max), random_double(min, max),
-                random_double(min, max));
-  }
-  static vec3 generate_random_vector_onUnitDisk() {
-    while (true) {
-      vec3 randomVector = vec3(random_double(), random_double(), 0.0);
-      if (randomVector.norm_square() <= 1.0)
-        return randomVector;
-    }
   }
 
   double operator[](int ith_element) const {
@@ -133,29 +117,6 @@ inline vec3 crossProduct(vec3 const &leftVector, vec3 const &rightVector) {
 
 inline vec3 unit_vector(vec3 const &vector) { return vector / vector.norm(); }
 
-inline vec3 generate_random_diffused_unitVector() {
-  while (true) {
-    vec3 randomVector = vec3::generate_random_vector(-1.0, 1.0);
-    double norm2 = randomVector.norm_square();
-    if (norm2 > AvoidDivideByZero && norm2 <= 1.0) {
-      return randomVector / std::sqrt(norm2);
-    }
-  }
-}
-
-inline vec3 generate_random_vector(double min, double max) {
-  return vec3(random_double(min, max), random_double(min, max),
-              random_double(min, max));
-}
-
-inline vec3 generate_random_diffused_unitVector_onHemisphere(
-    vec3 const &normalAgainstRay) {
-  vec3 randomVector = generate_random_diffused_unitVector();
-  randomVector =
-      randomVector * normalAgainstRay > 0.0 ? randomVector : -randomVector;
-  return randomVector;
-}
-
 inline vec3 project(vec3 const &a, vec3 const &ontoB) {
   return (a * ontoB / ontoB.norm_square()) * ontoB;
 }
@@ -173,19 +134,6 @@ inline vec3 refract(vec3 const &incidentDirection, vec3 const &normal,
   refract_n_parallel =
       -std::sqrt(std::fabs(1 - refract_n_perpendicular.norm_square())) * n;
   return refract_n_parallel + refract_n_perpendicular;
-}
-
-inline vec3 random_cosine_direction() {
-  // generate distribution: p(omega)=cos(theta)/pi
-  auto r1 = random_double();
-  auto r2 = random_double();
-
-  auto phi = 2 * PI * r1;
-  auto x = std::cos(phi) * std::sqrt(r2);
-  auto y = std::sin(phi) * std::sqrt(r2);
-  auto z = std::sqrt(1 - r2);
-
-  return vec3(x, y, z);
 }
 
 #endif

@@ -1,10 +1,10 @@
 # 项目进度与 Roadmap
 
-**2026-12-25 · M1 / Task 03.1 验收通过，M2 未开始。** 对照版本为 M0 提交 `b528a55`；验收对象是 `volumn-cloud-rendering@48ea945` 上的未提交实现。
+**2026-12-25 · M2 已通过独立验收，M3 未开始。** 验收对象为 `volumn-cloud-rendering@34ee771` 上的本地未提交实现。M1 实现提交为 `bed76b3`，实施与验收记录提交为 `34ee771`。
 
 ## 新会话从这里开始
 
-先读 [AGENTS.md](../AGENTS.md) 和 [决策记录](decisions.md)，再看 [M1 最终验收](#m1-最终验收)。分支与副本已存在，**不要重复初始化**。从 [独立 CMake](../volumn-cloud-renderer/CMakeLists.txt)、[参数入口](../volumn-cloud-renderer/main.cpp#L77)、[渲染循环](../volumn-cloud-renderer/render.cpp#L38) 和 [测试目录](../volumn-cloud-renderer/tests/) 核对当前实现。算法评审参照 [数学约定](math-conventions.md)。
+先读 [AGENTS.md](../AGENTS.md) 和 [决策记录](decisions.md)，再看 [M2 独立验收](#m2-独立验收)与[实施进度记录](working_progress.md)。分支与副本已存在，**不要重复初始化**。从 [独立 CMake](../volumn-cloud-renderer/CMakeLists.txt)、[参数入口](../volumn-cloud-renderer/main.cpp#L86)、[渲染循环](../volumn-cloud-renderer/render.cpp#L51) 和 [测试目录](../volumn-cloud-renderer/tests/) 核对当前实现。算法评审参照 [数学约定](math-conventions.md)。
 
 ## 已完成记录
 
@@ -32,10 +32,10 @@
 | 跟踪点 | 现状 | 验证节点 |
 |---|---|---|
 | 构建隔离 | 第三册头文件跨册引用；双翻译单元链接报 76 条重复定义；根配置强制 CUDA | M0：独立配置、编译、链接与输出回归 |
-| 几何与资源 | 运动球负方向包围盒、平行 slab、四分之一镜头、纹理拷贝 double-free 均有反例 | M2：解析射线、采样矩、ASan |
-| 光照估计 | 混合方向采样不是独立 NEE；空灯列表、变换灯、非零 fuzz 不能按通用 BSDF 处理 | M3、M8：无灯、Delta、显式连接与重复计数 |
-| 体事件 | 第二册续射线起点错误，第三册实例化介质缺 `sphere_pdf` 构造定义。单叶 BVH 使测试碰撞率从 0.631555 变为 0.863925，理论应为 0.632121 | M2 检查叶节点；M4 验证事件位置、概率与几何遍历无关 |
-| 实验条件 | 本地尚无 Disney Cloud 数据或 PBRT 参考图；历史 GPU 耗时不是受控实验 | M9–M11：资产与版本、相机光照对齐、线性参考及公平计时 |
+| 几何与资源 | 新版已修复运动球包围盒、平行 slab、四分之一镜头、纹理拷贝 double-free。共面等距材质选择仍未统一 | M2 通过；重叠面见下方限制 |
+| 光照估计 | 空灯已回退到纯材质采样。混合方向采样不是独立 NEE，变换灯与非零 fuzz 仍有限制 | M3、M8：Delta、显式连接与重复计数 |
+| 体事件 | 单叶 BVH 双采样已在新版修复；第二册续射线起点错误属于历史实现。新版生产路径仍缺 `sphere_pdf` 构造定义 | M4：独立介质接口、事件及权重验证，替换预期链接失败测试 |
+| 实验条件 | 本地 `wdas_cloud/wdas_cloud/` 已有 Disney Cloud 原始及 1/2、1/4、1/8、1/16 分辨率的 VDB 和 Hyperion、Mitsuba 样图（[Git 忽略](../.gitignore#L12)）。仅核对文件清单及说明，未验证网格；未见 [PBRT 场景](architecture-review.md#6-从官方场景反推最小需求)指定的 quarter NanoVDB 或 PBRT 参考图。历史 GPU 耗时不是受控实验 | M9–M11：资产与版本、相机光照对齐、线性参考及公平计时 |
 
 ## 持续路线图
 
@@ -46,7 +46,7 @@
 | Task 01 | 旧项目评审、实测基线与交接文档 | 已完成 |
 | M0 / Task 02 | 独立副本、CPU 构建与可复现回归 | 已完成，验收通过 |
 | M1 | 分离 Camera、Film、Scene、Integrator 和渲染循环 | 已完成，验收通过 |
-| M2 | 显式 Sampler、几何及所有权修复 | 未开始 |
+| M2 | 显式 Sampler、几何及所有权修复 | 已完成，验收通过 |
 | M3 | 表面 BSDF、光源与显式 NEE | 未开始 |
 | M4 | 均匀介质、自由程和独立透射率 | 未开始 |
 | M5 | HG、体积路径追踪和多重散射 | 未开始 |
@@ -63,7 +63,7 @@
 
 ### M0 首轮验收
 
-**2026-12-23 · Codex 独立复核**。依据 [Task 01 §7.4](architecture-review.md#74-deepseek-实现指引m0)。[DeepSeek 实施记录](deepseek_progress.md) 保存了初次复制时的 `diff -qr` 结果；本次用 reflog 确认从 main 建分支，核实 21 个原文件均在副本顶层（11 个仍逐字节相同）。`git diff main -- src CMakeLists.txt` 为空。根脚本迁移另见实施记录，不属于新 CPU 构建入口。
+**2026-12-23 · Codex 独立复核**。依据 [Task 01 §7.4](architecture-review.md#74-deepseek-实现指引m0)。[DeepSeek 实施记录](working_progress.md) 保存了初次复制时的 `diff -qr` 结果；本次用 reflog 确认从 main 建分支，核实 21 个原文件均在副本顶层（11 个仍逐字节相同）。`git diff main -- src CMakeLists.txt` 为空。根脚本迁移另见实施记录，不属于新 CPU 构建入口。
 
 | 独立检查 | 结果 |
 |---|---|
@@ -74,13 +74,13 @@
 
 **给 DeepSeek 的复验要求：仅调整测试和构建，不提前修介质算法。** 原始探针确实复现了两个旧缺陷；以下反例只在临时副本中注入，却也被判为通过。
 
-1. **统计探针**：[C++ 判定](../volumn-cloud-renderer/tests/expected_fail_medium_statistics.cpp#L40) 把任一超差标记为已知错误，[脚本](../volumn-cloud-renderer/tests/check_medium_statistics_expected_failure.cmake#L30) 只要求非零和通用标记。原样 200,000 次直接 / 单叶 BVH 为 0.631555 / 0.863925；让单叶只查一次、同时把自由程乘 2 后，两者均为 0.394055，脚本仍返回 0。应先要求直接查询符合 `1-exp(-1)`，仅将 BVH 符合双采样特征 `1-exp(-2)` 的情况判为该已知缺陷，分别按二项标准误设容差。其他偏差、异常退出或缺陷消失均应触发复查。
+1. **统计探针**：当时的 C++ 判定 把任一超差标记为已知错误，旧检查脚本 只要求非零和通用标记。原样 200,000 次直接 / 单叶 BVH 为 0.631555 / 0.863925；让单叶只查一次、同时把自由程乘 2 后，两者均为 0.394055，脚本仍返回 0。应先要求直接查询符合 `1-exp(-1)`，仅将 BVH 符合双采样特征 `1-exp(-2)` 的情况判为该已知缺陷，分别按二项标准误设容差。其他偏差、异常退出或缺陷消失均应触发复查。 M2 已将这组预期失败用例替换为[正向统计测试](../volumn-cloud-renderer/tests/medium_statistics.cpp)。
 2. **链接探针**：[脚本](../volumn-cloud-renderer/tests/check_medium_link_expected_failure.cmake#L8) 合并编译与链接，只匹配构造函数名。把 [构造声明](../volumn-cloud-renderer/pdf.h#L22) 临时改成 `= delete` 后，编译已失败，测试仍通过。应先要求编译成功，再验证仅因目标构造函数未定义而链接失败。其他编译或链接错误不得放行。
 3. **共用构建配置**：两脚本直接调用编译器；加 `-DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"` 后统计探针缺 `__asan_*` 符号，链接探针还会掩盖这些额外错误。建议用继承项目参数的 CMake 目标，预期链接失败的目标排除出默认构建。复验时保留正常 Release 6/6，并确认上述反例能使对应测试失败。
 
 ### Task 02.1 复验
 
-**2026-12-23 · Codex 独立复验**。按 [DeepSeek 记录](deepseek_progress.md) 的配置在全新目录构建，执行 `ctest --test-dir "$B" -V -j3 --no-tests=error`。GCC 11.4 Release、Clang 14 Release、GCC Debug + ASan/UBSan 均 6/6；只含新目录和已跟踪 stb 的 Ninja 临时工程也为 6/6。四份 Cornell 小图均与首轮原版 `cmp` 一致。两个探针的编译和链接命令均已包含 Sanitizer 参数；本环境仍关闭泄漏检测。此次未改功能源码。
+**2026-12-23 · Codex 独立复验**。按 [DeepSeek 记录](working_progress.md) 的配置在全新目录构建，执行 `ctest --test-dir "$B" -V -j3 --no-tests=error`。GCC 11.4 Release、Clang 14 Release、GCC Debug + ASan/UBSan 均 6/6；只含新目录和已跟踪 stb 的 Ninja 临时工程也为 6/6。四份 Cornell 小图均与首轮原版 `cmp` 一致。两个探针的编译和链接命令均已包含 Sanitizer 参数；本环境仍关闭泄漏检测。此次未改功能源码。
 
 - **已通过**：临时副本中复现首轮错误自由程、仅消除 BVH 双采样、BVH 错用逻辑与，探针依次返回 10、11、12，CTest 均正确失败。构造函数 `= delete`、额外无关未定义函数、构造函数已有定义也均被拒绝。
 - **尚未通过**：[链接判定第 38 行](../volumn-cloud-renderer/tests/check_medium_link_expected_failure.cmake#L38) 只检查名字子串。将 [声明](../volumn-cloud-renderer/pdf.h#L22) 临时换成 `sphere_pdf(int = 0);`，或保留无参声明并另声明及调用未定义的 `sphere_pdf(int)`，链接器分别报告仅缺有参、同时缺两个重载；两次 CTest 都错误返回 0。应逐条提取未定义符号，精确比较完整的 `sphere_pdf::sphere_pdf()`。临时验证精确匹配后，两反例均返回 8，原样仍返回 0。无需修改渲染算法。
@@ -95,7 +95,7 @@
 
 ### M1 首轮验收
 
-**2026-12-25 · 有条件通过**。对照 [M1 目标](architecture-review.md#8-开发里程碑与验收) 和 [实施记录](deepseek_progress.md)。[Camera](../volumn-cloud-renderer/camera.h#L67) 已不查询场景、不输出图像；[场景工厂](../volumn-cloud-renderer/scene.cpp#L10)、[递归积分](../volumn-cloud-renderer/legacy_surface_integrator.cpp#L12)、[渲染循环](../volumn-cloud-renderer/render.cpp#L38) 和 [线性 Film](../volumn-cloud-renderer/film.h#L25) 已分开。当前直接接收具体的 LegacySurfaceIntegrator 对 M1 足够，不要求提前建立多态体系或实现 M2。
+**2026-12-25 · 有条件通过**。对照 [M1 目标](architecture-review.md#8-开发里程碑与验收) 和 [实施记录](working_progress.md)。[Camera](../volumn-cloud-renderer/camera.h#L67) 已不查询场景、不输出图像；[场景工厂](../volumn-cloud-renderer/scene.cpp#L10)、[递归积分](../volumn-cloud-renderer/legacy_surface_integrator.cpp#L12)、[渲染循环](../volumn-cloud-renderer/render.cpp#L38) 和 [线性 Film](../volumn-cloud-renderer/film.h#L25) 已分开。当前直接接收具体的 LegacySurfaceIntegrator 对 M1 足够，不要求提前建立多态体系或实现 M2。
 
 | 独立验证 | 结果 |
 |---|---|
@@ -111,7 +111,7 @@
 
 ### Task 03.1：M1 首轮验收问题修复
 
-**2026-12-25 · DeepSeek 实施记录。** 按 [M1 首轮验收](#m1-首轮验收) 的 P1/P2 修复：移除 Camera 的 spp/分层缓存，改由 `render` 从 `RenderConfig` 计算 legacy 分层网格；入口捕获 Film 容量与分配异常并正常非零退出；新增实际 `render` 采样组件断言和分配失败测试。详见 [DeepSeek 实施记录](deepseek_progress.md#2026-12-25--task-031m1-首轮验收问题修复)。
+**2026-12-25 · DeepSeek 实施记录。** 按 [M1 首轮验收](#m1-首轮验收) 的 P1/P2 修复：移除 Camera 的 spp/分层缓存，改由 `render` 从 `RenderConfig` 计算 legacy 分层网格；入口捕获 Film 容量与分配异常并正常非零退出；新增实际 `render` 采样组件断言和分配失败测试。详见 [DeepSeek 实施记录](working_progress.md#2026-12-25--task-031m1-首轮验收问题修复)。
 
 - Release CTest 8/8 通过（原有 7 项 + `film_allocation_errors_exit_cleanly`）；Debug + ASan/UBSan 8/8（受限地址空间子用例因 ASan shadow memory 冲突跳过）。
 - Cornell `64 4 8 1` 基线 SHA-256 保持 `5ab883ea9d81a6107c624947f7ad2f5d3e5572752600784f200821cb42481463`；未改 RNG、积分器、未进入 M2。
@@ -125,3 +125,18 @@
 - **分配失败**：[应用入口](../volumn-cloud-renderer/main.cpp#L83) 对超大容量和 96 MiB 地址空间限制下的 2048² 分配失败均返回 1，stdout 为空，stderr 有尺寸和原因。对两个子用例分别注入“打印预期错误后 SIGABRT”，[检查脚本](../volumn-cloud-renderer/tests/check_allocation_errors.cmake#L16) 均正确拒绝。
 - **回归**：全新 Ninja 构建，执行 `ctest --test-dir "$B" -j3 -V --no-tests=error`，GCC 11.4 Release、Clang 14 Release、GCC Debug + ASan/UBSan 各 8/8。两套 Release 均执行内存限制测试；Sanitizer 组跳过 96 MiB 子用例，并关闭泄漏检测。未运行默认大图。
 - **数值对照**：重跑[首轮](#m1-首轮验收)的 12 组 CLI 和 4 组逐样本对照。PPM、49,418 条主射线的起点、方向、时间和线性 RGB 贡献，以及 5,122 个像素的线性均值均与 M0 逐字节一致。下一阶段是 M2，仍需单独指定开发范围。
+
+### M2 独立验收
+
+**2026-12-25 · 通过。** 对照 [M2 验收标准](architecture-review.md#8-开发里程碑与验收)及[实施记录](working_progress.md#2026-12-25--m2显式-sampler几何与资源所有权)。从 `git archive bed76b3 volumn-cloud-renderer src/external` 重建 M1（8/8）。M2 全新 Ninja 构建，执行 `ctest --test-dir "$B" -j3 -V --no-tests=error`，GCC 11.4 Release、Clang 14 Release 和 GCC Debug ASan/UBSan 均 12/12（11 项正向，1 项复现已知链接错误）。本次独立复验未启用 LeakSanitizer；仅 Sanitizer 组跳过 96 MiB 地址空间限制子用例。
+
+| 独立检查 | 结果 |
+|---|---|
+| 默认无景深 Cornell，16 组 CLI | 默认与显式 Legacy 对照 M1 均逐字节一致；Stratified 各组重复运行及本机跨编译器 PPM 一致。两模式不能混用同一参考哈希。 |
+| [非平方分层](math-conventions.md#m2-采样与几何约定) | 对 N=1…1024 检查全部 524,800 个格子的样本位置。N=2、3、5、10、17、31、97，分别用 4,096 个 seed 估计单位方形上 (x+y)² 的积分，均值距解析值 7/6 不超过 1.61 个估计标准误。 |
+| 像素调度与随机流 | 临时探针用 4 个独立 Sampler 并行打乱像素、额外消耗随机数，24²、23 spp、深度 9 的 Stratified 线性结果逐像素与原串行循环完全一致。非生产多线程实现，未测加速。 |
+| BVH / 列表 | 仓库 20,000 条通过；另用 45 个运动球（含旋转、平移）和斜 Quad 测 100,000 条非歧义射线，含 ±0 与不同方向长度；35,009 条命中，材质、参数、位置、法线、正反面均一致。 |
+| 单叶碰撞 | Legacy seed 42 的 BVH 碰撞率从 M1 的 0.863925 恢复到 0.631555，理论 0.632121。独立探针 seed 257，每模式 250,000 次，方向模长交替 0.125 和 11，直接与单叶逐次吻合指数样本，碰撞率分别 0.631304、0.630508。使用[仅测试用的构造桩](../volumn-cloud-renderer/tests/medium_statistics.cpp#L9)，不代表生产介质可用。 |
+| 资源 | ASan/UBSan 下用真实地球 JPEG 做 48 轮加载、失败重载、移动构造、移动赋值及析构，通过。 |
+
+**非阻塞限制**：Legacy 在本机 seed 0、1 的前 10,000 个值一致，不应作为两个独立批次。共面等距反例：两个不同材质的重叠 Quad 加第三个远侧物体，列表与 BVH 在同一 t=1 分别选中 B/A；非歧义验收不受影响。后续若支持重叠表面，需定义稳定的等距优先级。未验证其他 libc、默认大图、完整介质或云数据渲染。

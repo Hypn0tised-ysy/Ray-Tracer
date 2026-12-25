@@ -10,7 +10,7 @@
 
 class texture_coordinate {
 public:
-  texture_coordinate() {}
+  texture_coordinate() : u(0), v(0) {}
   texture_coordinate(double u, double v, point3 const &point)
       : u(u), v(v), point(point) {}
   texture_coordinate(point3 const &point) : u(0), v(0), point(point) {}
@@ -97,7 +97,8 @@ private:
 
 class perlin_noise_texture : public texture {
 public:
-  perlin_noise_texture(double _scale = 1.0) : scale(_scale) {}
+  explicit perlin_noise_texture(Sampler &sceneSampler, double scale = 1.0)
+      : perlin_noise(sceneSampler), scale(scale) {}
   color3 value(texture_coordinate const &tex_coordinate,
                point3 const &hitPoint) const override {
     return color3(0.5, 0.5, 0.5) *

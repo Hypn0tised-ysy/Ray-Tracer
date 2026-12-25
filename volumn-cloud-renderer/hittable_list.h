@@ -8,7 +8,7 @@
 #include "vec3.h"
 #include "ray.h"
 
-#include <cstdlib>
+#include <stdexcept>
 #include <memory>
 #include <vector>
 
@@ -22,7 +22,10 @@ public:
   hittable_list() {}
   hittable_list(shared_ptr<hittable> object) { add(object); }
 
-  void clear() { objects.clear(); }
+  void clear() {
+    objects.clear();
+    bbox = aabb::Empty_bbox;
+  }
 
   void add(shared_ptr<hittable> object) {
     objects.push_back(object);
@@ -44,6 +47,8 @@ public:
   }
 
   double pdf_value(point3 const &origin, vec3 const &direction) const override {
+    if (objects.empty())
+      return 0.0;
     auto weight = 1.0 / objects.size();
     auto sum = 0.0;
 
@@ -54,9 +59,13 @@ public:
     return sum;
   }
 
-  vec3 random(point3 const &origin) const override {
-    auto int_size = int(objects.size());
-    return objects[random_int(0, int_size - 1)]->random(origin);
+  vec3 random(point3 const &origin, Sampler &sampler) const override {
+    if (objects.empty())
+      throw std::logic_error("Cannot generate a direction from an empty list");
+    if (objects.size() > UINT32_MAX)
+      throw std::length_error("Too many sampling targets");
+    const auto index = sampler.nextIndex(static_cast<std::uint32_t>(objects.size()));
+    return objects[index]->random(origin, sampler);
   }
 
   aabb bounding_box() const override { return bbox; }

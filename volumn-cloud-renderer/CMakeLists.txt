@@ -36,9 +36,8 @@ add_executable(m1_components_test tests/m1_components_test.cpp)
 target_link_libraries(m1_components_test PRIVATE volume_cloud_core)
 add_test(NAME m1_film_camera_integrator_contract COMMAND m1_components_test)
 
-# Probes inherit the project's compile/link/sanitizer configuration from CMake
-# targets, but stay out of the default build so the expected link failure does
-# not block normal builds.
+# Only the known link defect stays outside the normal build. The statistical
+# probe below is now a positive regression, with its own test-only PDF stub.
 add_library(medium_link_probe_object OBJECT EXCLUDE_FROM_ALL
   tests/expected_fail_medium_link.cpp
 )
@@ -49,8 +48,8 @@ add_executable(medium_link_probe EXCLUDE_FROM_ALL
 )
 target_link_libraries(medium_link_probe PRIVATE volume_cloud_core)
 
-add_executable(medium_statistics_probe EXCLUDE_FROM_ALL
-  tests/expected_fail_medium_statistics.cpp
+add_executable(medium_statistics_probe
+  tests/medium_statistics.cpp
 )
 target_link_libraries(medium_statistics_probe PRIVATE volume_cloud_core)
 
@@ -66,6 +65,14 @@ add_test(NAME same_seed_repeatable
   COMMAND "${CMAKE_COMMAND}"
     "-DRENDERER=$<TARGET_FILE:volumn-cloud-renderer>"
     "-DOUTPUT_DIR=${CMAKE_CURRENT_BINARY_DIR}"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_repeatable.cmake"
+)
+
+add_test(NAME stratified_seed_repeatable
+  COMMAND "${CMAKE_COMMAND}"
+    "-DRENDERER=$<TARGET_FILE:volumn-cloud-renderer>"
+    "-DOUTPUT_DIR=${CMAKE_CURRENT_BINARY_DIR}"
+    -DMODE=stratified
     -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_repeatable.cmake"
 )
 
@@ -108,16 +115,14 @@ add_test(NAME expected_fail_medium_link
     -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_medium_link_expected_failure.cmake"
 )
 
-add_test(NAME expected_fail_medium_statistics
-  COMMAND "${CMAKE_COMMAND}"
-    "-DBUILD_DIR=${CMAKE_BINARY_DIR}"
-    "-DPROBE_TARGET=medium_statistics_probe"
-    "-DPROBE=$<TARGET_FILE:medium_statistics_probe>"
-    -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_medium_statistics_expected_failure.cmake"
+add_test(NAME medium_single_leaf_statistics COMMAND medium_statistics_probe)
+
+set_tests_properties(expected_fail_medium_link PROPERTIES
+  LABELS "known-defect;expected-failure"
 )
 
-set_tests_properties(expected_fail_medium_link expected_fail_medium_statistics
-  PROPERTIES
-    LABELS "known-defect;expected-failure"
-    RESOURCE_LOCK m0_probe_build
-)
+foreach(test_name m2_sampling m2_geometry m2_image)
+  add_executable(${test_name} tests/${test_name}.cpp)
+  target_link_libraries(${test_name} PRIVATE volume_cloud_core)
+  add_test(NAME ${test_name} COMMAND ${test_name})
+endforeach()

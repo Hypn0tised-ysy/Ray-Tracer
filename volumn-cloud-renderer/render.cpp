@@ -1,39 +1,52 @@
 #include "render.h"
 
 #include "camera_sample.h"
-#include "common.h"
+#include "sampling.h"
 
 #include <cmath>
-#include <cstdlib>
 #include <iostream>
 #include <stdexcept>
 
-namespace {
-
-CameraSample sampleLegacyCamera(Camera const &camera, double reciprocalSqrtSpp,
-                                int x, int y, int stratified_x,
-                                int stratified_y) {
-  double xOffset =
-      (random_double(0, 1) + stratified_x) * reciprocalSqrtSpp - 0.5;
-  double yOffset =
-      (random_double(0, 1) + stratified_y) * reciprocalSqrtSpp - 0.5;
-
-  CameraSample sample;
-  sample.filmX = x + xOffset;
-  sample.filmY = y + yOffset;
-
-  if (camera.defocus_angle > 0) {
-    vec3 random_distribution_onUnitDisk =
-        vec3::generate_random_vector_onUnitDisk();
-    sample.lensU = random_distribution_onUnitDisk[0];
-    sample.lensV = random_distribution_onUnitDisk[1];
-  }
-
-  sample.time = random_double();
-  return sample;
+CameraStrata::CameraStrata(RenderConfig const &config) {
+  if (config.sample_per_pixel <= 0)
+    throw std::invalid_argument("Render sample_per_pixel must be positive");
+  rows_ = int(std::sqrt(config.sample_per_pixel));
+  count_ = config.sampler == SamplerMode::Legacy ? rows_ * rows_
+                                                : config.sample_per_pixel;
+  columns_ = count_ / rows_;
+  // The first N % rows rows each get one extra sample.
+  wideRowSamples_ = (count_ % rows_) * (columns_ + 1);
 }
 
-} // namespace
+CameraSample CameraStrata::sample(Sampler &sampler, int x, int y, int index,
+                                  bool defocus) const {
+  if (index < 0 || index >= count_)
+    throw std::out_of_range("Camera sample index");
+  sampler.startPixelSample(x, y, index);
+  const double u = sampler.next1D();
+  const double v = sampler.next1D();
+  const bool wide = index < wideRowSamples_;
+  const int width = columns_ + wide;
+  const int column = (wide ? index : index - wideRowSamples_) % width;
+  const double inverseWidth = 1.0 / width;
+  CameraSample sample;
+  sample.filmX = x + ((column + u) * inverseWidth - 0.5);
+  if (count_ == rows_ * rows_) {
+    // Preserve M1 floating-point evaluation order for square grids.
+    sample.filmY = y + ((index / rows_ + v) * inverseWidth - 0.5);
+  } else {
+    // C cells in a row: height C/N and width 1/C give each area 1/N.
+    const int first = index - column;
+    sample.filmY = y + ((first + v * width) / count_ - 0.5);
+  }
+  if (defocus) {
+    const vec3 disk = sampleUnitDisk(sampler);
+    sample.lensU = disk.x;
+    sample.lensV = disk.y;
+  }
+  sample.time = sampler.next1D();
+  return sample;
+}
 
 void render(RenderConfig const &config, Scene const &scene, Camera const &camera,
             LegacySurfaceIntegrator const &integrator, Film &film) {
@@ -43,24 +56,22 @@ void render(RenderConfig const &config, Scene const &scene, Camera const &camera
     throw std::invalid_argument("Render configuration does not match camera "
                                 "or film dimensions");
   }
-  if (config.sample_per_pixel <= 0)
-    throw std::invalid_argument("Render sample_per_pixel must be positive");
+  const CameraStrata strata(config);
+  Sampler sampler(config.seed, config.sampler);
+  std::clog << "Sampler: "
+            << (config.sampler == SamplerMode::Legacy ? "legacy" : "stratified")
+            << ", requested spp: " << config.sample_per_pixel
+            << ", actual spp: " << strata.count() << '\n';
 
-  std::srand(config.seed);
-
-  const int sqrt_spp = int(std::sqrt(config.sample_per_pixel));
-  const double reciprocal_sqrt_spp = 1.0 / sqrt_spp;
   for (int y = 0; y < camera.imageHeight(); y++) {
     std::clog << "\rScanlines remaining: " << camera.imageHeight() - y << "    "
               << std::flush;
     for (int x = 0; x < camera.imageWidth(); x++) {
-      for (int stratified_y = 0; stratified_y < sqrt_spp; stratified_y++) {
-        for (int stratified_x = 0; stratified_x < sqrt_spp; stratified_x++) {
-          CameraSample sample = sampleLegacyCamera(
-              camera, reciprocal_sqrt_spp, x, y, stratified_x, stratified_y);
-          Ray sample_ray = camera.generateRay(sample);
-          film.addSample(x, y, integrator.Li(sample_ray, scene));
-        }
+      for (int i = 0; i < strata.count(); ++i) {
+        const CameraSample sample =
+            strata.sample(sampler, x, y, i, camera.defocus_angle > 0);
+        const Ray ray = camera.generateRay(sample);
+        film.addSample(x, y, integrator.Li(ray, scene, sampler));
       }
     }
   }

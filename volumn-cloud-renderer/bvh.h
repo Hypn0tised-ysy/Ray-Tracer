@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <memory>
+#include <stdexcept>
 #include <vector>
 
 class bvh_node : public hittable {
@@ -16,7 +17,11 @@ public:
       : bvh_node(hittable_list.objects, 0, hittable_list.objects.size()){};
   bvh_node(std::vector<std::shared_ptr<hittable>> &objects, size_t start,
            size_t end) {
+    if (start > end || end > objects.size())
+      throw std::out_of_range("Invalid BVH construction range");
     bbox = aabb::Empty_bbox;
+    if (start == end)
+      return;
 
     for (size_t ith_object = start; ith_object < end; ith_object++) {
       aabb ith_bbox = objects[ith_object]->bounding_box();
@@ -32,7 +37,7 @@ public:
     size_t object_span = end - start;
 
     if (object_span == 1) {
-      left = right = objects[start];
+      left = objects[start];
     } else if (object_span == 2) {
       left = objects[start];
       right = objects[start + 1];
@@ -46,10 +51,12 @@ public:
 
   virtual bool hit(const Ray &ray_in, interval ray_range,
                    hit_record &record) const override {
-    if (!bbox.hit(ray_in, ray_range))
+    if (!left || !bbox.hit(ray_in, ray_range))
       return false;
 
     bool hit_left = left->hit(ray_in, ray_range, record);
+    if (!right)
+      return hit_left;
     bool hit_right =
         right->hit(ray_in,
                    hit_left ? interval(ray_range.min, record.factorOfDirection)

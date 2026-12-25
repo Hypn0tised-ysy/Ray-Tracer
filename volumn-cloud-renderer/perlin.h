@@ -2,18 +2,23 @@
 #define PERLIN_H
 
 #include "common.h"
+#include "sampling.h"
 #include "vec3.h"
 #include <cmath>
 class perlin {
 public:
-  perlin() {
+  explicit perlin(Sampler &sceneSampler) {
     for (int i = 0; i < point_count; i++) {
-      randomVector[i] = unit_vector(vec3::generate_random_vector(-1, 1));
+      vec3 gradient;
+      do {
+        gradient = sampleSignedCube(sceneSampler);
+      } while (gradient.norm_square() == 0);
+      randomVector[i] = unit_vector(gradient);
     }
 
-    perlin_generate_perm(perm_x);
-    perlin_generate_perm(perm_y);
-    perlin_generate_perm(perm_z);
+    perlin_generate_perm(perm_x, sceneSampler);
+    perlin_generate_perm(perm_y, sceneSampler);
+    perlin_generate_perm(perm_z, sceneSampler);
   }
 
   double noise(const point3 &p) const {
@@ -57,16 +62,16 @@ private:
   int perm_y[point_count];
   int perm_z[point_count];
 
-  static void perlin_generate_perm(int *p) {
+  static void perlin_generate_perm(int *p, Sampler &sampler) {
     for (int i = 0; i < point_count; i++)
       p[i] = i;
 
-    permute(p, point_count);
+    permute(p, point_count, sampler);
   }
 
-  static void permute(int *p, int n) {
+  static void permute(int *p, int n, Sampler &sampler) {
     for (int i = n - 1; i > 0; i--) {
-      int target = random_int(0, i);
+      int target = sampler.nextIndex(i + 1);
       int tmp = p[i];
       p[i] = p[target];
       p[target] = tmp;

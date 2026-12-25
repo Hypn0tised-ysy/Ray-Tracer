@@ -8,19 +8,22 @@
 #include "interval.h"
 #include "material.h"
 #include "ray.h"
+#include "sampler.h"
 #include "vec3.h"
 #include <cmath>
 #include <memory>
 class constant_medium : public hittable {
 public:
+  // Legacy probe only: the caller owns the random stream and must keep it
+  // alive for the medium's lifetime. Surface intersection stays deterministic.
   constant_medium(shared_ptr<hittable> _boundary, double density,
-                  shared_ptr<texture> tex)
+                  shared_ptr<texture> tex, Sampler &sampler)
       : boundary(_boundary), negative_inverse_density(-1 / density),
-        phase_function(make_shared<isotropic>(tex)) {}
+        phase_function(make_shared<isotropic>(tex)), sampler(sampler) {}
   constant_medium(shared_ptr<hittable> _boundary, double density,
-                  color3 const &albedo)
+                  color3 const &albedo, Sampler &sampler)
       : boundary(_boundary), negative_inverse_density(-1 / density),
-        phase_function(make_shared<isotropic>(albedo)) {}
+        phase_function(make_shared<isotropic>(albedo)), sampler(sampler) {}
   bool hit(const Ray &ray, interval ray_range,
            hit_record &record) const override {
     hit_record rec1, rec2;
@@ -45,7 +48,7 @@ public:
     double distance_inside_boundary =
         (rec2.factorOfDirection - rec1.factorOfDirection) * ray_length;
     double hit_distance = negative_inverse_density *
-                          std::log(random_double()); // 这里用了一点指数分布应该
+                          std::log(sampler.nextOpen1D());
 
     if (hit_distance > distance_inside_boundary)
       return false;
@@ -67,6 +70,7 @@ private:
   std::shared_ptr<hittable> boundary;
   double negative_inverse_density;
   shared_ptr<Material> phase_function;
+  Sampler &sampler;
 };
 
 #endif

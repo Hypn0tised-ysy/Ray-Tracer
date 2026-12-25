@@ -7,6 +7,7 @@
 #include "orthonormalbasis.h"
 #include "pdf.h"
 #include "ray.h"
+#include "sampling.h"
 #include "sphere.h"
 #include "texture.h"
 #include "vec3.h"
@@ -37,7 +38,7 @@ public:
   }
 
   virtual bool Scatter(const Ray &ray_in, const hit_record &record,
-                       scatter_record &scatter_rec) const {
+                       scatter_record &scatter_rec, Sampler &) const {
     return false;
   }
 
@@ -53,7 +54,7 @@ public:
   lambertian(shared_ptr<texture> const &tex) : tex(tex) {}
 
   bool Scatter(const Ray &ray_in, const hit_record &record,
-               scatter_record &scatter_rec) const override {
+               scatter_record &scatter_rec, Sampler &) const override {
     scatter_rec.attenuation =
         tex->value(record.textureCoordinate, record.hitPoint);
     scatter_rec.pdf_ptr = make_shared<cosine_pdf>(record.normalAgainstRay);
@@ -78,11 +79,11 @@ public:
       : albedo(albedo), fuzziness(fuzziness) {}
 
   bool Scatter(const Ray &ray_in, const hit_record &record,
-               scatter_record &scatter_rec) const override {
+               scatter_record &scatter_rec, Sampler &sampler) const override {
     vec3 reflected = unit_vector(
         reflect(unit_vector(ray_in.getDirection()), record.normalAgainstRay));
     reflected = unit_vector(reflected +
-                            fuzziness * generate_random_diffused_unitVector());
+                            fuzziness * sampleUnitSphere(sampler));
 
     scatter_rec.attenuation = albedo;
     scatter_rec.skip_pdf = true;
@@ -101,7 +102,7 @@ public:
   dielectric(double refraction_index) : refraction_index(refraction_index) {}
 
   bool Scatter(const Ray &ray_in, const hit_record &record,
-               scatter_record &scatter_rec) const override {
+               scatter_record &scatter_rec, Sampler &sampler) const override {
     scatter_rec.attenuation = color3(1.0, 1.0, 1.0);
     scatter_rec.pdf_ptr = nullptr;
     scatter_rec.skip_pdf = true;
@@ -112,7 +113,7 @@ public:
     vec3 scattered_direction;
     bool TIR = isTotalInternalReflection(ray_in, record);
     // reflect
-    if (TIR || reflectance(ray_in, record) > random_double())
+    if (TIR || reflectance(ray_in, record) > sampler.next1D())
       scattered_direction =
           reflect(ray_in.getDirection(), record.normalAgainstRay);
     // refract
@@ -179,7 +180,7 @@ public:
   }
 
   bool Scatter(const Ray &ray_in, const hit_record &record,
-               scatter_record &scatter_rec) const override {
+               scatter_record &scatter_rec, Sampler &) const override {
     return false; // Diffuse light does not scatter rays
   }
 
@@ -193,7 +194,7 @@ public:
   isotropic(color3 const &albedo) : tex(make_shared<solid_color>(albedo)) {}
 
   bool Scatter(const Ray &ray_in, const hit_record &record,
-               scatter_record &scatter_rec) const override {
+               scatter_record &scatter_rec, Sampler &) const override {
     scatter_rec.attenuation =
         tex->value(record.textureCoordinate, record.hitPoint);
     scatter_rec.pdf_ptr = make_shared<sphere_pdf>();

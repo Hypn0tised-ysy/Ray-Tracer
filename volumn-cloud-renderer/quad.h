@@ -60,9 +60,9 @@ public:
     return distance_squared / (cosine * area);
   }
 
-  vec3 random(const point3 &origin) const {
-    auto random_u = random_double(0, 1);
-    auto random_v = random_double(0, 1);
+  vec3 random(const point3 &origin, Sampler &sampler) const override {
+    auto random_u = sampler.next1D();
+    auto random_v = sampler.next1D();
     auto random_point = p0 + random_u * u + random_v * v;
     return unit_vector(random_point - origin);
   }

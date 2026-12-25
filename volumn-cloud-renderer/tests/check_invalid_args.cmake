@@ -10,6 +10,8 @@ set(invalid_cases
   "64|4|8|-1"
   "64|4|8|1|extra"
   "--help"
+  "64|4|8|1|--sampler"
+  "64|4|8|1|--sampler|unknown"
 )
 
 foreach(invalid_case IN LISTS invalid_cases)

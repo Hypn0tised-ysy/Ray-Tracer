@@ -23,6 +23,8 @@
 #include "render.h"
 #include "render_config.h"
 #include "rtw_image.h"
+#include "sampler.h"
+#include "sampling.h"
 #include "scene.h"
 #include "sphere.h"
 #include "texture.h"

@@ -8,6 +8,7 @@
 #include <cerrno>
 #include <climits>
 #include <cstdlib>
+#include <cstring>
 #include <iostream>
 #include <new>
 #include <stdexcept>
@@ -50,6 +51,14 @@ bool parse_seed(const char *text, unsigned int &value) {
 }
 
 bool parse_args(int argc, char **argv, RenderConfig &options) {
+  if (argc >= 3 && std::strcmp(argv[argc - 2], "--sampler") == 0) {
+    const char *mode = argv[argc - 1];
+    if (std::strcmp(mode, "stratified") == 0)
+      options.sampler = SamplerMode::Stratified;
+    else if (std::strcmp(mode, "legacy") != 0)
+      return false;
+    argc -= 2;
+  }
   if (argc > 5)
     return false;
   if (argc >= 2 && !parse_positive_int(argv[1], options.width))
@@ -66,8 +75,8 @@ bool parse_args(int argc, char **argv, RenderConfig &options) {
 
 void print_usage(const char *program) {
   std::cerr << "Usage: " << program
-            << " [width [spp [max_depth [seed]]]]\n"
-            << "Defaults: width=600, spp=1000, max_depth=50, seed=1\n";
+            << " [width [spp [max_depth [seed]]]] [--sampler legacy|stratified]\n"
+            << "Defaults: width=600, spp=1000, max_depth=50, seed=1, sampler=legacy\n";
 }
 
 } // namespace

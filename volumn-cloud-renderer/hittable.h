@@ -5,6 +5,7 @@
 #include "common.h"
 #include "interval.h"
 #include "ray.h"
+#include "sampler.h"
 #include "texture.h"
 #include "vec3.h"
 #include <memory>
@@ -36,7 +37,7 @@ public:
     return 0.0;
   }
 
-  virtual vec3 random(point3 const &origin) const {
+  virtual vec3 random(point3 const &origin, Sampler &sampler) const {
     return vec3(1.0, 0.0, 0.0);
   }
 };

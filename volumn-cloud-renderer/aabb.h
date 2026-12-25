@@ -5,6 +5,7 @@
 #include "ray.h"
 #include "vec3.h"
 #include <algorithm>
+#include <stdexcept>
 class aabb {
 public:
   interval x_interval, y_interval, z_interval;
@@ -37,7 +38,7 @@ public:
     case 2:
       return z_interval;
     default:
-      return interval(0, 0);
+      throw std::out_of_range("AABB axis must be 0, 1 or 2");
     }
   }
 
@@ -49,27 +50,28 @@ public:
   }
 
   bool hit(Ray const &ray, interval hit_range) const {
-    double t0, t1;
-    double root1, root2;
-    point3 const &ray_origin = ray.getOrigin();
-    vec3 const &ray_direction = ray.getDirection();
+    if (hit_range.min > hit_range.max)
+      return false;
+    for (int axis = 0; axis < 3; ++axis) {
+      const interval &slab = get_axis_interval(axis);
+      if (slab.min > slab.max)
+        return false;
+      const double origin = ray.getOrigin()[axis];
+      const double d = ray.getDirection()[axis];
+      if (d == 0.0) { // Both signs of zero, including origins on a face.
+        if (!slab.contain(origin))
+          return false;
+        continue;
+      }
 
-    for (int ith_axis = 0; ith_axis < 3; ith_axis++) {
-      interval const &axis_interval = get_axis_interval(ith_axis);
-      double const direction_component_reciprocal =
-          1.0 / ray_direction[ith_axis];
-
-      root1 = (axis_interval.min - ray_origin[ith_axis]) *
-              direction_component_reciprocal;
-      root2 = (axis_interval.max - ray_origin[ith_axis]) *
-              direction_component_reciprocal;
-
-      t0 = std::fmin(root1, root2);
-      t1 = std::fmax(root1, root2);
-
-      hit_range.min = t0 > hit_range.min ? t0 : hit_range.min;
-      hit_range.max = t1 < hit_range.max ? t1 : hit_range.max;
-
+      // Clip the original t interval; d need not have unit length. Dividing
+      // directly also avoids 0 * infinity for subnormal nonzero components.
+      double t0 = (slab.min - origin) / d;
+      double t1 = (slab.max - origin) / d;
+      if (t0 > t1)
+        std::swap(t0, t1);
+      hit_range.min = std::max(hit_range.min, t0);
+      hit_range.max = std::min(hit_range.max, t1);
       if (hit_range.min > hit_range.max)
         return false;
     }

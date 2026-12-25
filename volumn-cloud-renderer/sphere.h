@@ -88,11 +88,11 @@ public:
     return 1 / solid_angle;
   }
 
-  vec3 random(point3 const &origin) const override {
+  vec3 random(point3 const &origin, Sampler &sampler) const override {
     vec3 direction = center.at(0) - origin;
     auto distance_squared = direction.norm_square();
     onb uvw(direction);
-    return uvw.transform(random_to_sphere(radius, distance_squared));
+    return uvw.transform(random_to_sphere(radius, distance_squared, sampler));
   }
 
 private:
@@ -127,13 +127,14 @@ private:
 
   void calculate_bbox() {
     vec3 r(radius, radius, radius);
-    aabb bbox_t0 = aabb(center.at(0) - r, center.at(1) + r);
+    aabb bbox_t0 = aabb(center.at(0) - r, center.at(0) + r);
     aabb bbox_t1 = aabb(center.at(1) - r, center.at(1) + r);
     bbox = aabb(bbox_t0, bbox_t1);
   }
-  static vec3 random_to_sphere(double r, double distance_squared) {
-    auto r1 = random_double();
-    auto r2 = random_double();
+  static vec3 random_to_sphere(double r, double distance_squared,
+                               Sampler &sampler) {
+    auto r1 = sampler.next1D();
+    auto r2 = sampler.next1D();
     auto z = 1 + r2 * (std::sqrt(1 - r * r / distance_squared) - 1);
 
     auto phi = 2 * PI * r1;

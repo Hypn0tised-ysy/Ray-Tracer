@@ -4,15 +4,16 @@
 #include "common.h"
 #include "hittable.h"
 #include "orthonormalbasis.h"
+#include "sampling.h"
 #include "vec3.h"
 #include <cmath>
 #include <memory>
 
 class pdf {
 public:
-  pdf() {}
+  virtual ~pdf() = default;
   virtual double value(vec3 const &direction) const = 0;
-  virtual vec3 generate() const = 0;
+  virtual vec3 generate(Sampler &sampler) const = 0;
 
 private:
 };
@@ -21,8 +22,8 @@ class sphere_pdf : public pdf {
 public:
   sphere_pdf();
   double value(vec3 const &direction) const override { return 1 / (4 * PI); }
-  vec3 generate() const override {
-    return generate_random_diffused_unitVector();
+  vec3 generate(Sampler &sampler) const override {
+    return sampleUnitSphere(sampler);
   }
 
 private:
@@ -37,8 +38,8 @@ public:
     return cosine_theta > 0.0 ? cosine_theta / PI : 0.0;
   }
 
-  vec3 generate() const override {
-    return uvw.transform(random_cosine_direction());
+  vec3 generate(Sampler &sampler) const override {
+    return uvw.transform(sampleCosineHemisphere(sampler));
   }
 
 private:
@@ -54,7 +55,9 @@ public:
     return objects.pdf_value(origin, direction);
   }
 
-  vec3 generate() const override { return objects.random(origin); }
+  vec3 generate(Sampler &sampler) const override {
+    return objects.random(origin, sampler);
+  }
 
 private:
   hittable const &objects;
@@ -70,11 +73,11 @@ public:
   double value(vec3 const &direction) const override {
     return 0.5 * p[0]->value(direction) + 0.5 * p[1]->value(direction);
   }
-  vec3 generate() const override {
-    if (random_double() < 0.5)
-      return p[0]->generate();
+  vec3 generate(Sampler &sampler) const override {
+    if (sampler.next1D() < 0.5)
+      return p[0]->generate(sampler);
     else
-      return p[1]->generate();
+      return p[1]->generate(sampler);
   }
 
 private:
