@@ -1,10 +1,10 @@
-#include "camera.h"
-#include "camera_sample.h"
-#include "film.h"
-#include "legacy_surface_integrator.h"
-#include "render.h"
-#include "render_config.h"
-#include "scene.h"
+#include "camera/camera.h"
+#include "camera/camera_sample.h"
+#include "render/film.h"
+#include "integrators/legacy_surface_integrator.h"
+#include "render/render.h"
+#include "render/render_config.h"
+#include "scene/scene.h"
 
 #include <cmath>
 #include <cstdlib>

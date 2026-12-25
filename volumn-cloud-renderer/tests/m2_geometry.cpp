@@ -1,7 +1,7 @@
-#include "bvh.h"
-#include "quad.h"
-#include "sampling.h"
-#include "sphere.h"
+#include "geometry/bvh.h"
+#include "geometry/quad.h"
+#include "sampling/sampling.h"
+#include "geometry/sphere.h"
 #include "test_check.h"
 
 #include <cmath>

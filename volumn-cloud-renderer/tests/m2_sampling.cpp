@@ -1,6 +1,6 @@
-#include "material.h"
-#include "render.h"
-#include "sampling.h"
+#include "shading/material.h"
+#include "render/render.h"
+#include "sampling/sampling.h"
 #include "test_check.h"
 
 #include <cmath>

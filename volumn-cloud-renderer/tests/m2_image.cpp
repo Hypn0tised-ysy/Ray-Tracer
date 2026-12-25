@@ -1,4 +1,4 @@
-#include "rtw_image.h"
+#include "io/rtw_image.h"
 #include "test_check.h"
 
 #include <fstream>

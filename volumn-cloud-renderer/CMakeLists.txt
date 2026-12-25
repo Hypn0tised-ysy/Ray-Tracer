@@ -11,18 +11,18 @@ enable_testing()
 set(EXTERNAL_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../src/external")
 
 add_library(volume_cloud_core STATIC
-  core_statics.cpp
-  scene.cpp
-  legacy_surface_integrator.cpp
-  render.cpp
-  stb_image_impl.cpp
+  core/core_statics.cpp
+  scene/scene.cpp
+  integrators/legacy_surface_integrator.cpp
+  render/render.cpp
+  io/stb_image_impl.cpp
 )
 target_include_directories(volume_cloud_core PUBLIC
   "${CMAKE_CURRENT_SOURCE_DIR}"
   "${EXTERNAL_INCLUDE_DIR}"
 )
 
-add_executable(volumn-cloud-renderer main.cpp)
+add_executable(volumn-cloud-renderer app/main.cpp)
 target_link_libraries(volumn-cloud-renderer PRIVATE volume_cloud_core)
 
 add_executable(odr_dual_tu_test

@@ -1,5 +1,5 @@
-#include "constant_medium.h"
-#include "sphere.h"
+#include "media/constant_medium.h"
+#include "geometry/sphere.h"
 
 #include <memory>
 

@@ -96,7 +96,7 @@ ctest --test-dir "$D/build" --output-on-failure --no-tests=error
 ### 修复内容
 
 1. **统计探针分别判定直接介质与 BVH**
-   - [expected_fail_medium_statistics.cpp](../volumn-cloud-renderer/tests/expected_fail_medium_statistics.cpp) 单独测量直接介质与单叶 BVH 的碰撞率。
+   - [expected_fail_medium_statistics.cpp](https://github.com/Hypn0tised-ysy/RayTracing/blob/34ee77101df1fd1430e7147f390534463496e659/volumn-cloud-renderer/tests/expected_fail_medium_statistics.cpp) 单独测量直接介质与单叶 BVH 的碰撞率。
    - 直接介质必须符合单次散射 `1-exp(-1)`，使用对应二项标准误容差 `4*sqrt(p(1-p)/N)`；否则返回非预期错误。
    - 仅当单叶 BVH 符合双采样特征 `1-exp(-2)`（使用其自身二项标准误容差）时才判定为已知缺陷并返回专用退出码 `42`。
    - 单叶 BVH 符合 `1-exp(-1)` 时判定缺陷已消失并返回 `11`；匹配两者之外的分布返回 `12`。
@@ -189,13 +189,13 @@ ASAN_OPTIONS=detect_leaks=0 ctest --test-dir "$D/build" --output-on-failure --no
 
 ### 实现内容
 
-- 新增 [render_config.h](../volumn-cloud-renderer/render_config.h)、[camera_sample.h](../volumn-cloud-renderer/camera_sample.h)，将渲染参数与相机样本从 Camera/入口中独立出来。`CameraSample` 的 `filmX/filmY` 相对 (0,0) 像素中心，保留 `lensU/lensV/time`。
-- 新增 [film.h](../volumn-cloud-renderer/film.h)：`Film` 按像素累积线性辐亮度，提供 `addSample`、`mean`（不做 gamma，未采样像素返回黑色）、`sampleCount` 与 `writePPM`（通过原有 `write_color` 编码到显示空间）。PPM 头部和像素输出格式与原实现一致。
-- 新增 [scene.h](../volumn-cloud-renderer/scene.h) / [scene.cpp](../volumn-cloud-renderer/scene.cpp)：将 Cornell Box 的 world、lights 与相机工厂从 `main.cpp` 原顺序搬移；保留 world 中带 `diffuse_light` 的灯 quad 和 lights 中带空材质的灯 quad 两套对象。`Scene` 独立保存 `background`。
-- 新增 [legacy_surface_integrator.h](../volumn-cloud-renderer/legacy_surface_integrator.h) / [legacy_surface_integrator.cpp](../volumn-cloud-renderer/legacy_surface_integrator.cpp)：原 `Camera::ray_color` / `scattered_color` 迁移为 `LegacySurfaceIntegrator::Li`，保留 `record.material->emitted`、`Scatter`、`skip_pdf`、`hittable_pdf`、`mixture_pdf`、`generate`、`value`、`Scatter_pdf` 的调用次序和深度边界（`depth <= 0` 返回黑色）。
-- 新增 [render.h](../volumn-cloud-renderer/render.h) / [render.cpp](../volumn-cloud-renderer/render.cpp)：提取渲染循环与 legacy CameraSample 生成。样本次序保持为分层 x、分层 y、可选 defocus disk 拒绝采样、time；`std::srand(config.seed)` 在渲染开始时调用；逐像素逐样本写入 Film，结束时由 Film 输出 PPM。
-- 修改 [camera.h](../volumn-cloud-renderer/camera.h)：移除 world/lights 依赖、输出流、渲染函数及 `ray_color/scattered_color` 等积分逻辑，只保留相机初始化、采样网格信息与纯几何 `generateRay(CameraSample)`；移除不再使用的旧背景辅助函数。`initialize()` 改为 public 供场景工厂和组件测试调用，并增加宽高/分层 grid/倒数平方根等只读查询。
-- 修改 [main.cpp](../volumn-cloud-renderer/main.cpp)：参数解析改用 `RenderConfig`，场景和相机构造后调用 `render`，最后 `film.writePPM(std::cout)`；非法参数仍返回 1，stdout 为空，stderr 输出用法。
+- 新增 [render_config.h](../volumn-cloud-renderer/render/render_config.h)、[camera_sample.h](../volumn-cloud-renderer/camera/camera_sample.h)，将渲染参数与相机样本从 Camera/入口中独立出来。`CameraSample` 的 `filmX/filmY` 相对 (0,0) 像素中心，保留 `lensU/lensV/time`。
+- 新增 [film.h](../volumn-cloud-renderer/render/film.h)：`Film` 按像素累积线性辐亮度，提供 `addSample`、`mean`（不做 gamma，未采样像素返回黑色）、`sampleCount` 与 `writePPM`（通过原有 `write_color` 编码到显示空间）。PPM 头部和像素输出格式与原实现一致。
+- 新增 [scene.h](../volumn-cloud-renderer/scene/scene.h) / [scene.cpp](../volumn-cloud-renderer/scene/scene.cpp)：将 Cornell Box 的 world、lights 与相机工厂从 `main.cpp` 原顺序搬移；保留 world 中带 `diffuse_light` 的灯 quad 和 lights 中带空材质的灯 quad 两套对象。`Scene` 独立保存 `background`。
+- 新增 [legacy_surface_integrator.h](../volumn-cloud-renderer/integrators/legacy_surface_integrator.h) / [legacy_surface_integrator.cpp](../volumn-cloud-renderer/integrators/legacy_surface_integrator.cpp)：原 `Camera::ray_color` / `scattered_color` 迁移为 `LegacySurfaceIntegrator::Li`，保留 `record.material->emitted`、`Scatter`、`skip_pdf`、`hittable_pdf`、`mixture_pdf`、`generate`、`value`、`Scatter_pdf` 的调用次序和深度边界（`depth <= 0` 返回黑色）。
+- 新增 [render.h](../volumn-cloud-renderer/render/render.h) / [render.cpp](../volumn-cloud-renderer/render/render.cpp)：提取渲染循环与 legacy CameraSample 生成。样本次序保持为分层 x、分层 y、可选 defocus disk 拒绝采样、time；`std::srand(config.seed)` 在渲染开始时调用；逐像素逐样本写入 Film，结束时由 Film 输出 PPM。
+- 修改 [camera.h](../volumn-cloud-renderer/camera/camera.h)：移除 world/lights 依赖、输出流、渲染函数及 `ray_color/scattered_color` 等积分逻辑，只保留相机初始化、采样网格信息与纯几何 `generateRay(CameraSample)`；移除不再使用的旧背景辅助函数。`initialize()` 改为 public 供场景工厂和组件测试调用，并增加宽高/分层 grid/倒数平方根等只读查询。
+- 修改 [main.cpp](../volumn-cloud-renderer/app/main.cpp)：参数解析改用 `RenderConfig`，场景和相机构造后调用 `render`，最后 `film.writePPM(std::cout)`；非法参数仍返回 1，stdout 为空，stderr 输出用法。
 - 修改 [CMakeLists.txt](../volumn-cloud-renderer/CMakeLists.txt) 与 [odr_headers.h](../volumn-cloud-renderer/tests/odr_headers.h)，将新增源文件加入 `volume_cloud_core`，增加 M1 组件测试目标与 ODR 头文件覆盖。
 - 新增 [m1_components_test.cpp](../volumn-cloud-renderer/tests/m1_components_test.cpp)：检查 Film 线性均值与显示编码、未采样像素、Camera 主射线/镜头射线/时间传递，以及 `LegacySurfaceIntegrator` 的背景和深度 0 边界。
 
@@ -227,12 +227,12 @@ ctest --test-dir "$D/build" --output-on-failure --no-tests=error
 ### 实现内容
 
 1. **消除 Camera 的重复采样状态**
-   - [camera.h](../volumn-cloud-renderer/camera.h)：移除 `sample_per_pixel`、`sqrt_spp` / `reciprocal_sqrt_spp` 缓存以及 `stratifiedGridSize` / `reciprocalSqrtSpp` 查询接口；`initialize()` 只初始化和相机相关的几何参数。
-   - [scene.cpp](../volumn-cloud-renderer/scene.cpp)：构造 Cornell 相机时不再写入相机 spp。
-   - [render.cpp](../volumn-cloud-renderer/render.cpp)：`RenderConfig` 成为唯一采样预算来源；在渲染循环前按 `int(std::sqrt(config.sample_per_pixel))` 和 `1.0 / sqrt_spp` 计算 legacy 分层网格，并将倒数传入 `sampleLegacyCamera`。随机数调用次序（x 分层随机、y 分层随机、可选 defocus disk、time）及平方取整行为保持不变，并校验 `sample_per_pixel` 为正。
+   - [camera.h](../volumn-cloud-renderer/camera/camera.h)：移除 `sample_per_pixel`、`sqrt_spp` / `reciprocal_sqrt_spp` 缓存以及 `stratifiedGridSize` / `reciprocalSqrtSpp` 查询接口；`initialize()` 只初始化和相机相关的几何参数。
+   - [scene.cpp](../volumn-cloud-renderer/scene/scene.cpp)：构造 Cornell 相机时不再写入相机 spp。
+   - [render.cpp](../volumn-cloud-renderer/render/render.cpp)：`RenderConfig` 成为唯一采样预算来源；在渲染循环前按 `int(std::sqrt(config.sample_per_pixel))` 和 `1.0 / sqrt_spp` 计算 legacy 分层网格，并将倒数传入 `sampleLegacyCamera`。随机数调用次序（x 分层随机、y 分层随机、可选 defocus disk、time）及平方取整行为保持不变，并校验 `sample_per_pixel` 为正。
    - [m1_components_test.cpp](../volumn-cloud-renderer/tests/m1_components_test.cpp)：复用同一个 `Camera`，每次构造独立 `Film`，对常量背景分别以 `RenderConfig` 请求 4、9、10 spp 实际调用 `render`；逐像素验证样本数为 4、9、9，线性均值保持背景值。
 2. **Film 分配失败入口处理**
-   - [main.cpp](../volumn-cloud-renderer/main.cpp)：在应用程序入口捕获 `std::bad_alloc` 与 `std::length_error`，向 stderr 报告请求尺寸与异常原因（含 `.what()`），返回正常非零退出码 1，stdout 保持为空，不再触发 SIGABRT。
+   - [main.cpp](../volumn-cloud-renderer/app/main.cpp)：在应用程序入口捕获 `std::bad_alloc` 与 `std::length_error`，向 stderr 报告请求尺寸与异常原因（含 `.what()`），返回正常非零退出码 1，stdout 保持为空，不再触发 SIGABRT。
    - 新增 [check_allocation_errors.cmake](../volumn-cloud-renderer/tests/check_allocation_errors.cmake) / [run_with_address_limit.sh](../volumn-cloud-renderer/tests/run_with_address_limit.sh)，注册 CTest `film_allocation_errors_exit_cleanly`：验证 `2147483647 1 1 1` 的非法容量和 96 MiB `RLIMIT_AS` 下 `2048 1 1 1` 的内存分配失败均为正常整数非零退出、stdout 为空且 stderr 含尺寸和原因；通过 CMake 调整结果字符串拒绝 `Subprocess aborted` 等信号中止。
    - [CMakeLists.txt](../volumn-cloud-renderer/CMakeLists.txt) 检测 Sanitizer 编译参数：Sanitizer 构建中 ASan shadow memory 与 `RLIMIT_AS=96MiB` 冲突，故跳过地址空间受限子用例但仍执行非法容量子用例；普通 Release 完整执行两个子用例。
 
@@ -271,11 +271,11 @@ Task 03.1 修复已完成并本地验证，等待 M1 复验确认后再进入 M2
 
 以下源码路径相对 [volumn-cloud-renderer/](../volumn-cloud-renderer/)。
 
-- **随机流**：[sampler.h](../volumn-cloud-renderer/sampler.h)、[sampling.h](../volumn-cloud-renderer/sampling.h)、`common.h`、`vec3.h`。移除渲染器对全局 rand/srand 的调用。Legacy 使用每实例 128 字节 glibc random_r 状态，保留 M1 串行消耗顺序；结构内有自引用指针，禁止复制和移动。Stratified 使用 SplitMix64，按 seed、像素 (x,y) 和样本编号重新定位，后续维度顺序消费；不声称子流数学独立。高 53 位映射到 [0,1)，取对数用 (0,1)；新模式离散索引拒绝不足整组的余数区间，Legacy 保留旧映射。
-- **相机与预算**：[render.cpp](../volumn-cloud-renderer/render.cpp)、`render.h`、`render_config.h`、`main.cpp`。CLI 在原位置参数后可追加 `--sampler legacy|stratified`。默认 Legacy 保留平方截断与旧运算顺序；Stratified 精确采 N 次。令行数为 floor(sqrt(N))，各行列数相差至多 1；C 列的行高为 C/N、格宽为 1/C，故每格面积为 1/N，格内均匀抖动、等权平均，无缺格。仅对 film 位置分层；两种模式的镜头均改为单位圆盘 r=sqrt(u)、θ=2πv，面积 PDF 为 1/π，修正旧景深偏差。相机仍只负责投影。stderr 报告模式和请求/实际 spp，stdout 仍仅为 PPM。
+- **随机流**：[sampler.h](../volumn-cloud-renderer/sampling/sampler.h)、[sampling.h](../volumn-cloud-renderer/sampling/sampling.h)、`common.h`、`vec3.h`。移除渲染器对全局 rand/srand 的调用。Legacy 使用每实例 128 字节 glibc random_r 状态，保留 M1 串行消耗顺序；结构内有自引用指针，禁止复制和移动。Stratified 使用 SplitMix64，按 seed、像素 (x,y) 和样本编号重新定位，后续维度顺序消费；不声称子流数学独立。高 53 位映射到 [0,1)，取对数用 (0,1)；新模式离散索引拒绝不足整组的余数区间，Legacy 保留旧映射。
+- **相机与预算**：[render.cpp](../volumn-cloud-renderer/render/render.cpp)、`render.h`、`render_config.h`、`main.cpp`。CLI 在原位置参数后可追加 `--sampler legacy|stratified`。默认 Legacy 保留平方截断与旧运算顺序；Stratified 精确采 N 次。令行数为 floor(sqrt(N))，各行列数相差至多 1；C 列的行高为 C/N、格宽为 1/C，故每格面积为 1/N，格内均匀抖动、等权平均，无缺格。仅对 film 位置分层；两种模式的镜头均改为单位圆盘 r=sqrt(u)、θ=2πv，面积 PDF 为 1/π，修正旧景深偏差。相机仍只负责投影。stderr 报告模式和请求/实际 spp，stdout 仍仅为 PPM。
 - **调用链**：`legacy_surface_integrator.{h,cpp}`、`material.h`、`pdf.h`、`hittable.h`、`hittable_list.h`、`quad.h`、`sphere.h`、`texture.h`、`perlin.h`、`constant_medium.h`。路径流按引用传给散射和方向生成；程序纹理在构造时使用调用者提供的场景流。空灯列表不参与混合，只按材质方向 PDF 采样并除以该密度；非空时仍按完整 1:1 混合密度计权，没有引入 NEE。旧介质探针只借用外部流，调用者须保证其生命周期；未实现 M4 介质接口。
-- **几何**：[aabb.h](../volumn-cloud-renderer/aabb.h)、[bvh.h](../volumn-cloud-renderer/bvh.h)、`sphere.h`、`hittable_list.h`。运动球合并两个时刻的完整包围盒；slab 对 ±0 显式判断闭区间内外，其余分量按原始射线参数直接相除，不归一化方向。非法轴抛异常；空盒、空树不命中，清空列表同时重置包围盒。单叶只查询一次，避免对同一介质重复抽自由程。
-- **资源**：[rtw_image.h](../volumn-cloud-renderer/rtw_image.h)。禁拷贝、可移动。stb 浮点缓冲由带 stbi_image_free 的临时所有者管理，字节转换完成后才替换图像；失败保留原图，移出对象查询为空。使用 size_t 检查大小与计算偏移。
+- **几何**：[aabb.h](../volumn-cloud-renderer/geometry/aabb.h)、[bvh.h](../volumn-cloud-renderer/geometry/bvh.h)、`sphere.h`、`hittable_list.h`。运动球合并两个时刻的完整包围盒；slab 对 ±0 显式判断闭区间内外，其余分量按原始射线参数直接相除，不归一化方向。非法轴抛异常；空盒、空树不命中，清空列表同时重置包围盒。单叶只查询一次，避免对同一介质重复抽自由程。
+- **资源**：[rtw_image.h](../volumn-cloud-renderer/io/rtw_image.h)。禁拷贝、可移动。stb 浮点缓冲由带 stbi_image_free 的临时所有者管理，字节转换完成后才替换图像；失败保留原图，移出对象查询为空。使用 size_t 检查大小与计算偏移。
 - **参考位置**：PBRT-v4 [§8.5 分层采样](https://www.pbr-book.org/4ed/Sampling_and_Reconstruction/Stratified_Sampler)、[采样器源码 StartPixelSample](https://github.com/mmp/pbrt-v4/blob/master/src/pbrt/samplers.h)、[圆盘采样](https://www.pbr-book.org/4ed/Sampling_Algorithms/Sampling_Multidimensional_Functions)、[slab 与 NaN](https://www.pbr-book.org/4ed/Shapes/Basic_Shape_Interface)、[BVH 叶遍历](https://www.pbr-book.org/4ed/Primitives_and_Intersection_Acceleration/Bounding_Volume_Hierarchies)。本实现的随机流与非方形格划分并非 PBRT 序列复刻。
 
 ### 测试变更与复现
@@ -306,3 +306,11 @@ ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 ctest --test-dir "$D/s
 - 20,000 条固定种子射线中 7,671 条命中，BVH 与列表的命中状态、t、位置、迎射线法线及正反面一致。单叶碰撞测试方向模长 1 和 7，每组 200,000 次；直接与 BVH 逐次结果一致。Legacy seed 42 为 0.631555，新流 seed 42、137 分别为 0.632285、0.632045，均在理论 0.632121 ± 0.00431318 内。
 - 临时副本注入单叶双访问、第一象限镜头及重载失败丢弃旧图，单叶统计、几何、采样和资源四项测试均拒绝错误。未更改原三册、CUDA 或云数据。
 - **待复核**：请独立检查 Legacy 兼容范围（Linux/glibc 2.35、默认无景深 Cornell）、新模式随机流与非平方格权重、几何边界和资源生命周期。未验证其他 libc、共面等距命中的统一优先级、默认大图、多线程或完整体积输运。生产 sphere_pdf 无参构造仍缺定义；本次未开展 M3/M4，不以统计探针通过代替介质正确性验收。
+
+## 2026-12-25 · M2 后续整理：按模块归档源码
+
+- **目标与范围**：以已独立验收的 M2 提交 `9c1dde3` 为整理前基线，只迁移 [volumn-cloud-renderer/](../volumn-cloud-renderer/) 的 34 个生产源码和头文件；更新 [CMakeLists.txt](../volumn-cloud-renderer/CMakeLists.txt)、源码及[测试](../volumn-cloud-renderer/tests/)的 include 路径。构建目标、命令行和渲染算法不变，未开始 M3。
+- **目录索引**：[app](../volumn-cloud-renderer/app/) 为 CLI，[camera](../volumn-cloud-renderer/camera/) 为相机与样本，[core](../volumn-cloud-renderer/core/) 为基础类型和静态定义，[geometry](../volumn-cloud-renderer/geometry/) 为求交与 BVH，[scene](../volumn-cloud-renderer/scene/) 为场景数据和工厂，[render](../volumn-cloud-renderer/render/) 为渲染循环、配置与 Film，[integrators](../volumn-cloud-renderer/integrators/) 为积分器，[sampling](../volumn-cloud-renderer/sampling/) 为随机流、方向采样与 PDF，[shading](../volumn-cloud-renderer/shading/) 为材质与纹理，[media](../volumn-cloud-renderer/media/) 为介质，[io](../volumn-cloud-renderer/io/) 为图像读取与 stb 实现。项目头文件统一从渲染器根目录以 `模块/文件名` 引用。
+- **验证命令**：整理前后均使用全新临时构建目录。对 `CXX=g++` 和 `CXX=clang++` 分别执行 `B=$(mktemp -d)`、`cmake -G Ninja -S volumn-cloud-renderer -B "$B" -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER="$CXX"`、`cmake --build "$B" --parallel 3`、`ctest --test-dir "$B" -j3 --output-on-failure --no-tests=error`。用 `cmp` 对比整理前 GCC 与整理后两组输出，另用 `g++ -std=c++11 -Ivolumn-cloud-renderer -Isrc/external -fsyntax-only -x c++ -` 逐个检查模块头文件。
+- **结果**：整理前 GCC、整理后 GCC 11.4 和 Clang 14 各 12/12（11 项正常测试、1 项已知介质链接缺陷复现）；7 张渲染图及 1 份测试纹理逐字节一致。28 个模块头文件独立编译通过。按路径映射替换旧 include 后，所有生产源码和测试与整理前逐字节一致。
+- **范围限制**：仅做目录迁移回归，未重跑 Sanitizer 或默认大图。M2 已知限制未变；目录划分与引用路径待复核。

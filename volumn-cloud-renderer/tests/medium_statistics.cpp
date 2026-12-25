@@ -1,6 +1,6 @@
-#include "bvh.h"
-#include "constant_medium.h"
-#include "sphere.h"
+#include "geometry/bvh.h"
+#include "media/constant_medium.h"
+#include "geometry/sphere.h"
 
 #include <cmath>
 #include <iostream>
