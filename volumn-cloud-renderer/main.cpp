@@ -1,39 +1,18 @@
-#include "bvh.h"
-#include "camera.h"
+#include "film.h"
+#include "legacy_surface_integrator.h"
+#include "render.h"
+#include "render_config.h"
+#include "scene.h"
 
-#include <algorithm>
-#include <cassert>
 #include <cctype>
 #include <cerrno>
 #include <climits>
-#include <cmath>
 #include <cstdlib>
-#include <initializer_list>
 #include <iostream>
-#include <memory>
-#include <ostream>
+#include <new>
 #include <stdexcept>
-#include <string>
-
-#include "color.h"
-#include "common.h"
-#include "constant_medium.h"
-#include "hittable.h"
-#include "hittable_list.h"
-#include "material.h"
-#include "quad.h"
-#include "sphere.h"
-#include "texture.h"
-#include "vec3.h"
 
 namespace {
-
-struct RenderOptions {
-  int width = 600;
-  int sample_per_pixel = 1000;
-  int max_depth = 50;
-  unsigned int seed = 1;
-};
 
 bool parse_positive_int(const char *text, int &value) {
   if (text == nullptr || *text == '\0')
@@ -70,7 +49,7 @@ bool parse_seed(const char *text, unsigned int &value) {
   return true;
 }
 
-bool parse_args(int argc, char **argv, RenderOptions &options) {
+bool parse_args(int argc, char **argv, RenderConfig &options) {
   if (argc > 5)
     return false;
   if (argc >= 2 && !parse_positive_int(argv[1], options.width))
@@ -93,69 +72,35 @@ void print_usage(const char *program) {
 
 } // namespace
 
-void cornell_box(RenderOptions const &options);
+void cornell_box(RenderConfig const &config);
 
 int main(int argc, char **argv) {
-  RenderOptions options;
+  RenderConfig options;
   if (!parse_args(argc, argv, options)) {
     print_usage(argv[0]);
     return 1;
   }
-  cornell_box(options);
+  try {
+    cornell_box(options);
+  } catch (std::bad_alloc const &error) {
+    std::cerr << "Error: unable to allocate film for " << options.width << "x"
+              << options.width << ": std::bad_alloc (" << error.what() << ")\n";
+    return 1;
+  } catch (std::length_error const &error) {
+    std::cerr << "Error: invalid film capacity for " << options.width << "x"
+              << options.width << ": std::length_error (" << error.what()
+              << ")\n";
+    return 1;
+  }
   return 0;
 }
 
-void cornell_box(RenderOptions const &options) {
-  hittable_list world;
+void cornell_box(RenderConfig const &config) {
+  Scene scene = make_cornell_box_scene();
+  Camera camera = make_cornell_box_camera(config);
+  Film film(camera.imageWidth(), camera.imageHeight());
+  LegacySurfaceIntegrator integrator(config.max_depth);
 
-  auto red = make_shared<lambertian>(color3(.65, .05, .05));
-  auto white = make_shared<lambertian>(color3(.73, .73, .73));
-  auto green = make_shared<lambertian>(color3(.12, .45, .15));
-  auto light = make_shared<diffuse_light>(color3(15, 15, 15));
-
-  world.add(make_shared<quad>(point3(555, 0, 0), vec3(0, 555, 0),
-                              vec3(0, 0, 555), green));
-  world.add(make_shared<quad>(point3(0, 0, 0), vec3(0, 555, 0), vec3(0, 0, 555),
-                              red));
-  world.add(make_shared<quad>(point3(343, 554, 332), vec3(-130, 0, 0),
-                              vec3(0, 0, -105), light));
-  world.add(make_shared<quad>(point3(0, 0, 0), vec3(555, 0, 0), vec3(0, 0, 555),
-                              white));
-  world.add(make_shared<quad>(point3(555, 555, 555), vec3(-555, 0, 0),
-                              vec3(0, 0, -555), white));
-  world.add(make_shared<quad>(point3(0, 0, 555), vec3(555, 0, 0),
-                              vec3(0, 555, 0), white));
-
-  shared_ptr<hittable> box1 =
-      box(point3(0.0, 0.0, 0.0), point3(165, 330, 165), white);
-  box1 = make_shared<rotate_y>(box1, 15);
-  box1 = make_shared<translate>(box1, vec3(265, 0, 295));
-  world.add(box1);
-
-  auto glass = make_shared<dielectric>(1.5);
-  world.add(make_shared<sphere>(point3(190, 90, 190), 90, glass));
-
-  // light sources
-  auto empty_material = shared_ptr<Material>();
-  hittable_list lights;
-  lights.add(make_shared<quad>(point3(343, 554, 332), vec3(-130, 0.0, 0.0),
-                               vec3(0.0, 0.0, -105), empty_material));
-
-  Camera camera;
-
-  camera.aspect_ratio = 1.0;
-  camera.image_width = options.width;
-  camera.sample_per_pixel = options.sample_per_pixel;
-  camera.max_depth = options.max_depth;
-  camera.background = color3(0, 0, 0);
-
-  camera.vFov = 40;
-  camera.lookfrom = point3(278, 278, -800);
-  camera.lookat = point3(278, 278, 0);
-  camera.up = vec3(0, 1, 0);
-
-  camera.defocus_angle = 0;
-
-  std::srand(options.seed);
-  camera.render(world, lights);
+  render(config, scene, camera, integrator, film);
+  film.writePPM(std::cout);
 }

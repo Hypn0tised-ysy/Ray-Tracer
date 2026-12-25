@@ -12,6 +12,9 @@ set(EXTERNAL_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../src/external")
 
 add_library(volume_cloud_core STATIC
   core_statics.cpp
+  scene.cpp
+  legacy_surface_integrator.cpp
+  render.cpp
   stb_image_impl.cpp
 )
 target_include_directories(volume_cloud_core PUBLIC
@@ -28,6 +31,10 @@ add_executable(odr_dual_tu_test
 )
 target_link_libraries(odr_dual_tu_test PRIVATE volume_cloud_core)
 add_test(NAME odr_dual_tu_link COMMAND odr_dual_tu_test)
+
+add_executable(m1_components_test tests/m1_components_test.cpp)
+target_link_libraries(m1_components_test PRIVATE volume_cloud_core)
+add_test(NAME m1_film_camera_integrator_contract COMMAND m1_components_test)
 
 # Probes inherit the project's compile/link/sanitizer configuration from CMake
 # targets, but stay out of the default build so the expected link failure does
@@ -66,6 +73,31 @@ add_test(NAME invalid_arguments_nonzero_exit
   COMMAND "${CMAKE_COMMAND}"
     "-DRENDERER=$<TARGET_FILE:volumn-cloud-renderer>"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_invalid_args.cmake"
+)
+
+set(VOLUMN_CLOUD_SANITIZER_BUILD FALSE)
+foreach(sanitizer_flags_var
+    CMAKE_CXX_FLAGS
+    CMAKE_CXX_FLAGS_DEBUG
+    CMAKE_CXX_FLAGS_RELEASE
+    CMAKE_CXX_FLAGS_RELWITHDEBINFO
+    CMAKE_CXX_FLAGS_MINSIZEREL)
+  if("${${sanitizer_flags_var}}" MATCHES "-fsanitize=")
+    set(VOLUMN_CLOUD_SANITIZER_BUILD TRUE)
+  endif()
+endforeach()
+
+if(VOLUMN_CLOUD_SANITIZER_BUILD)
+  set(ADDRESS_LIMIT_TEST_ARG "-DRUN_ADDRESS_LIMIT_TEST=OFF")
+else()
+  set(ADDRESS_LIMIT_TEST_ARG "-DRUN_ADDRESS_LIMIT_TEST=ON")
+endif()
+
+add_test(NAME film_allocation_errors_exit_cleanly
+  COMMAND "${CMAKE_COMMAND}"
+    "-DRENDERER=$<TARGET_FILE:volumn-cloud-renderer>"
+    "${ADDRESS_LIMIT_TEST_ARG}"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_allocation_errors.cmake"
 )
 
 add_test(NAME expected_fail_medium_link
