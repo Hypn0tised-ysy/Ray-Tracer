@@ -1,5 +1,6 @@
 #include "render/film.h"
 #include "integrators/legacy_surface_integrator.h"
+#include "integrators/surface_path_integrator.h"
 #include "render/render.h"
 #include "render/render_config.h"
 #include "scene/scene.h"
@@ -50,14 +51,43 @@ bool parse_seed(const char *text, unsigned int &value) {
   return true;
 }
 
-bool parse_args(int argc, char **argv, RenderConfig &options) {
-  if (argc >= 3 && std::strcmp(argv[argc - 2], "--sampler") == 0) {
-    const char *mode = argv[argc - 1];
-    if (std::strcmp(mode, "stratified") == 0)
-      options.sampler = SamplerMode::Stratified;
-    else if (std::strcmp(mode, "legacy") != 0)
+struct Options {
+  RenderConfig config;
+  bool nee = false;
+  bool sun = false;
+};
+
+bool parse_args(int argc, char **argv, Options &args) {
+  RenderConfig &options = args.config;
+  bool samplerSet = false, integratorSet = false, sceneSet = false;
+  while (argc >= 3 && std::strncmp(argv[argc - 2], "--", 2) == 0) {
+    const char *flag = argv[argc - 2];
+    const char *value = argv[argc - 1];
+    if (!samplerSet && std::strcmp(flag, "--sampler") == 0) {
+      samplerSet = true;
+      if (std::strcmp(value, "stratified") == 0)
+        options.sampler = SamplerMode::Stratified;
+      else if (std::strcmp(value, "legacy") != 0)
+        return false;
+    } else if (!integratorSet && std::strcmp(flag, "--integrator") == 0) {
+      integratorSet = true;
+      args.nee = std::strcmp(value, "nee") == 0;
+      if (!args.nee && std::strcmp(value, "legacy") != 0)
+        return false;
+    } else if (!sceneSet && std::strcmp(flag, "--scene") == 0) {
+      sceneSet = true;
+      args.sun = std::strcmp(value, "sun") == 0;
+      if (!args.sun && std::strcmp(value, "cornell") != 0)
+        return false;
+    } else {
       return false;
+    }
     argc -= 2;
+  }
+  if (args.sun) {
+    if (integratorSet && !args.nee)
+      return false; // Legacy cannot sample a directional impulse.
+    args.nee = true;
   }
   if (argc > 5)
     return false;
@@ -76,40 +106,50 @@ bool parse_args(int argc, char **argv, RenderConfig &options) {
 void print_usage(const char *program) {
   std::cerr << "Usage: " << program
             << " [width [spp [max_depth [seed]]]] [--sampler legacy|stratified]\n"
+            << "  [--integrator legacy|nee] [--scene cornell|sun]\n"
+            << "Default: Cornell + Legacy. Sun requires NEE.\n"
             << "Defaults: width=600, spp=1000, max_depth=50, seed=1, sampler=legacy\n";
+}
+
+void renderScene(Options const &args, const Camera &camera) {
+  const RenderConfig &config = args.config;
+  const Scene scene = args.sun ? make_sun_scene() : make_cornell_box_scene();
+  Film film(camera.imageWidth(), camera.imageHeight());
+  std::clog << "Scene: " << (args.sun ? "sun" : "cornell")
+            << ", integrator: " << (args.nee ? "nee" : "legacy") << '\n';
+  if (args.nee)
+    render(config, scene, camera, SurfacePathIntegrator(config.max_depth), film);
+  else
+    render(config, scene, camera, LegacySurfaceIntegrator(config.max_depth), film);
+  film.writePPM(std::cout);
 }
 
 } // namespace
 
-void cornell_box(RenderConfig const &config);
-
 int main(int argc, char **argv) {
-  RenderConfig options;
-  if (!parse_args(argc, argv, options)) {
+  Options args;
+  const RenderConfig &options = args.config;
+  if (!parse_args(argc, argv, args)) {
     print_usage(argv[0]);
     return 1;
   }
+  const Camera camera = args.sun ? make_sun_camera(options)
+                                 : make_cornell_box_camera(options);
+  const int height = camera.imageHeight();
   try {
-    cornell_box(options);
+    renderScene(args, camera);
   } catch (std::bad_alloc const &error) {
     std::cerr << "Error: unable to allocate film for " << options.width << "x"
-              << options.width << ": std::bad_alloc (" << error.what() << ")\n";
+              << height << ": std::bad_alloc (" << error.what() << ")\n";
     return 1;
   } catch (std::length_error const &error) {
     std::cerr << "Error: invalid film capacity for " << options.width << "x"
-              << options.width << ": std::length_error (" << error.what()
+              << height << ": std::length_error (" << error.what()
               << ")\n";
+    return 1;
+  } catch (const std::exception &error) {
+    std::cerr << "Render failed: " << error.what() << '\n';
     return 1;
   }
   return 0;
-}
-
-void cornell_box(RenderConfig const &config) {
-  Scene scene = make_cornell_box_scene();
-  Camera camera = make_cornell_box_camera(config);
-  Film film(camera.imageWidth(), camera.imageHeight());
-  LegacySurfaceIntegrator integrator(config.max_depth);
-
-  render(config, scene, camera, integrator, film);
-  film.writePPM(std::cout);
 }

@@ -25,7 +25,7 @@ public:
       : boundary(_boundary), negative_inverse_density(-1 / density),
         phase_function(make_shared<isotropic>(albedo)), sampler(sampler) {}
   bool hit(const Ray &ray, interval ray_range,
-           hit_record &record) const override {
+           hit_record &record, HitMode = HitMode::Raw) const override {
     hit_record rec1, rec2;
 
     if (!boundary->hit(ray, interval::Universe, rec1))

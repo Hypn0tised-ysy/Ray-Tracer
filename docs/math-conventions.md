@@ -63,11 +63,20 @@ $$
 
 **2026-12-25 · [新 CPU 渲染器](../volumn-cloud-renderer/) 的实测实现**，不覆盖历史行为。设 $N>0$ 为请求 spp，$R=\lfloor\sqrt N\rfloor$。像素中心为整数坐标，以下抖动在单位正方形上定义，传给相机前减去 $(1/2,1/2)$ 并加上像素坐标。Film 按实际计数求线性均值。
 
-- [Legacy](../volumn-cloud-renderer/sampler.h#L14) 为默认模式，使用实例私有 glibc `random_r` 顺序流，实际 $R^2$ 个格子。兼容目标是本机 M1 无景深 Cornell；像素遍历次序影响结果，且 seed 0、1 不宜视为不同随机批次。
-- [Stratified](../volumn-cloud-renderer/sampler.h#L27) 使用 SplitMix64，按 seed、像素和样本编号重置，随后顺序取维度。可重放单条路径，不意味着数学独立或路径内部随机调用次序可任意更改。一般变量用 $[0,1)$，对数采样用 $(0,1)$；新模式离散索引用拒绝法消除取模余数偏差。
-- [分层位置](../volumn-cloud-renderer/render.cpp#L10)：Stratified 精确取 $N$ 次。前 $N\bmod R$ 行各有 $\lfloor N/R\rfloor+1$ 列，其余行各有 $\lfloor N/R\rfloor$ 列。当前行列数为 $C$，先前各行共 $F$ 个格子，列号 $j$ 从 0 起。取 $x=(j+u)/C$、$y=(F+Cv)/N$。每格面积 $(1/C)(C/N)=1/N$，在格内均匀抖动时，等权平均对像素盒式积分无偏。仅 film 位置分层，不代表所有路径维度都分层。
-- 两模式的[镜头采样](../volumn-cloud-renderer/sampling.h#L34)均为完整单位圆盘，$r=\sqrt u$、$\phi=2\pi v$，相对单位圆盘面积的 PDF 为 $1/\pi$。有景深时不复刻旧版四分之一圆盘缺陷。[空灯列表](../volumn-cloud-renderer/legacy_surface_integrator.cpp#L44)只用材质提议，分母为 $q_M$，不是 $q_M/2$。
-- [AABB](../volumn-cloud-renderer/aabb.h#L52) 在原射线参数域裁剪闭区间，平行轴的正负零均直接判断起点是否在 slab 内。运动球合并两个端点的完整包围盒，适用于快门区间内的线性运动。[单叶 BVH](../volumn-cloud-renderer/bvh.h#L39)只求交一次；等距材质优先级未统一。
+- [Legacy](../volumn-cloud-renderer/sampling/sampler.h#L14) 为默认模式，使用实例私有 glibc `random_r` 顺序流，实际 $R^2$ 个格子。兼容目标是本机 M1 无景深 Cornell；像素遍历次序影响结果，且 seed 0、1 不宜视为不同随机批次。
+- [Stratified](../volumn-cloud-renderer/sampling/sampler.h#L27) 使用 SplitMix64，按 seed、像素和样本编号重置，随后顺序取维度。可重放单条路径，不意味着数学独立或路径内部随机调用次序可任意更改。一般变量用 $[0,1)$，对数采样用 $(0,1)$；新模式离散索引用拒绝法消除取模余数偏差。
+- [分层位置](../volumn-cloud-renderer/render/render.cpp#L10)：Stratified 精确取 $N$ 次。前 $N\bmod R$ 行各有 $\lfloor N/R\rfloor+1$ 列，其余行各有 $\lfloor N/R\rfloor$ 列。当前行列数为 $C$，先前各行共 $F$ 个格子，列号 $j$ 从 0 起。取 $x=(j+u)/C$、$y=(F+Cv)/N$。每格面积 $(1/C)(C/N)=1/N$，在格内均匀抖动时，等权平均对像素盒式积分无偏。仅 film 位置分层，不代表所有路径维度都分层。
+- 两模式的[镜头采样](../volumn-cloud-renderer/sampling/sampling.h#L34)均为完整单位圆盘，$r=\sqrt u$、$\phi=2\pi v$，相对单位圆盘面积的 PDF 为 $1/\pi$。有景深时不复刻旧版四分之一圆盘缺陷。[空灯列表](../volumn-cloud-renderer/integrators/legacy_surface_integrator.cpp#L44)只用材质提议，分母为 $q_M$，不是 $q_M/2$。
+- [AABB](../volumn-cloud-renderer/geometry/aabb.h#L52) 在原射线参数域裁剪闭区间，平行轴的正负零均直接判断起点是否在 slab 内。运动球合并两个端点的完整包围盒，适用于快门区间内的线性运动。[单叶 BVH](../volumn-cloud-renderer/geometry/bvh.h#L39)只求交一次；等距材质优先级未统一。
+
+## M3 表面光输运约定
+
+**2026-12-26 · M3.1，真空表面路径。** 默认仍为 Legacy，`--integrator nee` 启用新积分器。采样器与积分器是两个独立选项。以下约定不自动扩展到体积事件。
+
+- [球面校正](../volumn-cloud-renderer/geometry/sphere.h#L49)：Raw 保留 $q=o+td$；RefineSurface 在物体空间按快门时刻 $\tau$ 取 $n=(q-c(\tau))/\|q-c(\tau)\|$，交互点 $p=c(\tau)+rn$ 随实例变换返回世界空间。用原始 $t$ 排序及裁剪，不以校正点反推距离。阴影与延续从校正点向出射侧偏移，不排除同一物体远侧。
+- [BSDF](../volumn-cloud-renderer/shading/bsdf.h#L7)：世界空间单位方向均指向交点外，$\omega_o=-\hat d$，法线迎向 $\omega_o$。`eval` 返回 $f$，不含余弦。连续样本 `weight` 已含 $f\cos\theta/q_\omega$；Delta 样本用离散质量，不除以零方向 PDF。玻璃按 Fresnel 质量选支，折射的辐亮度权重含 $(\eta_i/\eta_t)^2$。延续只乘一次 `weight`。
+- [光源](../volumn-cloud-renderer/lights/light.h#L11)：`wi` 从接收点指向光源。单面 Quad 正面条件密度 $q_\omega=r^2/(A\cos\theta_L)$，方向光条件质量为 1，强度已对方向冲激积分。一次直连为 $\beta\odot f\odot L_i\,\cos\theta\,V/(P_l q_l)$，其中 $P_l$ 为选灯 PMF，$q_l$ 按光源类型取密度或质量。[真空可见性](../volumn-cloud-renderer/scene/scene.cpp#L53) 为 0 或 1，不是未来介质的完整阴影透射率。
+- [计光与深度](../volumn-cloud-renderer/integrators/surface_path_integrator.cpp#L46)：常量天空只在逃逸时计入。仅当上一个连续散射顶点已采用 NEE，才抑制下一跳命中已注册面灯的发光；相机直见、Delta 后命中及未注册发光体保留。深度 1 只见发光或天空，深度 2 允许一次散射后见灯。M4 的纯介质边界不应被当成新的散射顶点。
 
 ## 待定事项
 

@@ -14,6 +14,9 @@ add_library(volume_cloud_core STATIC
   core/core_statics.cpp
   scene/scene.cpp
   integrators/legacy_surface_integrator.cpp
+  integrators/surface_path_integrator.cpp
+  lights/light.cpp
+  shading/bsdf.cpp
   render/render.cpp
   io/stb_image_impl.cpp
 )
@@ -121,8 +124,15 @@ set_tests_properties(expected_fail_medium_link PROPERTIES
   LABELS "known-defect;expected-failure"
 )
 
-foreach(test_name m2_sampling m2_geometry m2_image)
+foreach(test_name m2_sampling m2_geometry m2_image
+                  m3_bsdf m3_light m3_visibility m3_integrator m3_sphere_spawn)
   add_executable(${test_name} tests/${test_name}.cpp)
   target_link_libraries(${test_name} PRIVATE volume_cloud_core)
   add_test(NAME ${test_name} COMMAND ${test_name})
 endforeach()
+
+add_test(NAME m3_nee_cli
+  COMMAND "${CMAKE_COMMAND}"
+    "-DRENDERER=$<TARGET_FILE:volumn-cloud-renderer>"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_nee_cli.cmake"
+)

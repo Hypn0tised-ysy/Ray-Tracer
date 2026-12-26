@@ -12,9 +12,10 @@ class CountedSphere : public sphere {
 public:
   CountedSphere() : sphere(point3(), 1, nullptr) {}
   mutable int calls = 0;
-  bool hit(const Ray &r, interval range, hit_record &record) const override {
+  bool hit(const Ray &r, interval range, hit_record &record,
+           HitMode mode = HitMode::Raw) const override {
     ++calls;
-    return sphere::hit(r, range, record);
+    return sphere::hit(r, range, record, mode);
   }
 };
 

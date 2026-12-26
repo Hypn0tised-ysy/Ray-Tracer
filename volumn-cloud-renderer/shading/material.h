@@ -9,7 +9,9 @@
 #include "core/ray.h"
 #include "sampling/sampling.h"
 #include "geometry/sphere.h"
+#include "shading/bsdf.h"
 #include "shading/texture.h"
+#include <stdexcept>
 #include "core/vec3.h"
 #include <cmath>
 #include <memory>
@@ -24,6 +26,11 @@ public:
 class Material {
 public:
   virtual ~Material() = default;
+
+  // Legacy scattering stays separate: it does not provide a general BSDF.
+  virtual BSDF bsdf(const hit_record &) const {
+    throw std::logic_error("Material has no surface BSDF");
+  }
 
   virtual color3 emitted(double u, double v, point3 const &point) const {
     return color3(0, 0, 0);
@@ -53,6 +60,11 @@ public:
   lambertian(const color3 &albedo) : tex(make_shared<solid_color>(albedo)) {}
   lambertian(shared_ptr<texture> const &tex) : tex(tex) {}
 
+  BSDF bsdf(const hit_record &hit) const override {
+    return BSDF::diffuse(hit.normalAgainstRay,
+                         tex->value(hit.textureCoordinate, hit.hitPoint));
+  }
+
   bool Scatter(const Ray &ray_in, const hit_record &record,
                scatter_record &scatter_rec, Sampler &) const override {
     scatter_rec.attenuation =
@@ -78,6 +90,12 @@ public:
   metal(color3 const &albedo, double fuzziness)
       : albedo(albedo), fuzziness(fuzziness) {}
 
+  BSDF bsdf(const hit_record &hit) const override {
+    if (fuzziness != 0)
+      throw std::logic_error("Nonzero metal fuzz is Legacy-only");
+    return BSDF::mirror(hit.normalAgainstRay, albedo);
+  }
+
   bool Scatter(const Ray &ray_in, const hit_record &record,
                scatter_record &scatter_rec, Sampler &sampler) const override {
     vec3 reflected = unit_vector(
@@ -100,6 +118,11 @@ private:
 class dielectric : public Material {
 public:
   dielectric(double refraction_index) : refraction_index(refraction_index) {}
+
+  BSDF bsdf(const hit_record &hit) const override {
+    return BSDF::glass(hit.normalAgainstRay,
+                       hit.frontFace ? 1 / refraction_index : refraction_index);
+  }
 
   bool Scatter(const Ray &ray_in, const hit_record &record,
                scatter_record &scatter_rec, Sampler &sampler) const override {
@@ -159,6 +182,8 @@ private:
 
 class diffuse_light : public Material {
 public:
+  BSDF bsdf(const hit_record &) const override { return BSDF(); }
+
   diffuse_light(shared_ptr<texture> const &tex) : tex(tex) {}
   diffuse_light(color3 const &emit) : tex(make_shared<solid_color>(emit)) {}
 

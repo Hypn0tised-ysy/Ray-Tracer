@@ -96,7 +96,7 @@ ctest --test-dir "$D/build" --output-on-failure --no-tests=error
 ### 修复内容
 
 1. **统计探针分别判定直接介质与 BVH**
-   - [expected_fail_medium_statistics.cpp](https://github.com/Hypn0tised-ysy/RayTracing/blob/34ee77101df1fd1430e7147f390534463496e659/volumn-cloud-renderer/tests/expected_fail_medium_statistics.cpp) 单独测量直接介质与单叶 BVH 的碰撞率。
+   - [expected_fail_medium_statistics.cpp](https://github.com/Hypn0tised-ysy/Ray-Tracer/blob/34ee77101df1fd1430e7147f390534463496e659/volumn-cloud-renderer/tests/expected_fail_medium_statistics.cpp) 单独测量直接介质与单叶 BVH 的碰撞率。
    - 直接介质必须符合单次散射 `1-exp(-1)`，使用对应二项标准误容差 `4*sqrt(p(1-p)/N)`；否则返回非预期错误。
    - 仅当单叶 BVH 符合双采样特征 `1-exp(-2)`（使用其自身二项标准误容差）时才判定为已知缺陷并返回专用退出码 `42`。
    - 单叶 BVH 符合 `1-exp(-1)` 时判定缺陷已消失并返回 `11`；匹配两者之外的分布返回 `12`。
@@ -314,3 +314,89 @@ ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 ctest --test-dir "$D/s
 - **验证命令**：整理前后均使用全新临时构建目录。对 `CXX=g++` 和 `CXX=clang++` 分别执行 `B=$(mktemp -d)`、`cmake -G Ninja -S volumn-cloud-renderer -B "$B" -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER="$CXX"`、`cmake --build "$B" --parallel 3`、`ctest --test-dir "$B" -j3 --output-on-failure --no-tests=error`。用 `cmp` 对比整理前 GCC 与整理后两组输出，另用 `g++ -std=c++11 -Ivolumn-cloud-renderer -Isrc/external -fsyntax-only -x c++ -` 逐个检查模块头文件。
 - **结果**：整理前 GCC、整理后 GCC 11.4 和 Clang 14 各 12/12（11 项正常测试、1 项已知介质链接缺陷复现）；7 张渲染图及 1 份测试纹理逐字节一致。28 个模块头文件独立编译通过。按路径映射替换旧 include 后，所有生产源码和测试与整理前逐字节一致。
 - **范围限制**：仅做目录迁移回归，未重跑 Sanitizer 或默认大图。M2 已知限制未变；目录划分与引用路径待复核。
+
+## 2026-12-26 · M2 文档同步
+
+- 以[独立验收记录](progress.md#m2-独立验收)为准，M2 实施条目中的“待验收”是当时状态。实现与验收记录 `9c1dde3`、模块整理 `d3b95b7` 均已推送至 `origin/volumn-cloud-rendering`。
+- 同步 [progress.md](progress.md) 和 [math-conventions.md](math-conventions.md) 中的模块路径与行号，修正 [architecture-review.md](architecture-review.md) 的运行脚本链接及本文的历史仓库链接。仅检查文档引用和 Git 状态，未改源码、未重跑渲染测试。M3 尚未实施。
+
+## 2026-12-26 · M3：表面 BSDF、光源与显式 NEE
+
+**实现完成并通过本地验证，待 Architect Agent 独立验收。** 基线 `volumn-cloud-rendering@d3b95b7`，按[架构评审 M3 条目](architecture-review.md#8-开发里程碑与验收)及项目负责人要求实现并实际出图。保留之前的文档同步改动；本次未提交、未推送。
+
+### 实现与范围
+
+以下代码路径相对 [volumn-cloud-renderer/](../volumn-cloud-renderer/)。
+
+- [shading/bsdf.h](../volumn-cloud-renderer/shading/bsdf.h)、[shading/bsdf.cpp](../volumn-cloud-renderer/shading/bsdf.cpp)、`shading/material.h`：按交点返回值类型 BSDF。世界空间单位方向 wo、wi 均从交点向外，法线迎向 wo。eval 返回 f，不含余弦；pdf 为立体角密度。连续样本权重已含 f·cos/pdf，Lambertian 余弦采样后为反照率。理想镜面和光滑玻璃的分支质量与连续密度分开；玻璃用精确非偏振 Fresnel，折射的 radiance 权重含 (ηᵢ/ηₜ)²，全反射只反射。非零 fuzz 仅支持 Legacy。参照 [PBRT-v4 Dielectric BSDF](https://www.pbr-book.org/4ed/Reflection_Models/Dielectric_BSDF)。
+- [lights/light.h](../volumn-cloud-renderer/lights/light.h)、[lights/light.cpp](../volumn-cloud-renderer/lights/light.cpp)、`geometry/{hittable,quad,sphere}.h`、[scene/scene.cpp](../volumn-cloud-renderer/scene/scene.cpp)、`scene/scene.h`：场景注册单面 Quad 与 Distant；Cornell 面灯由世界、Legacy 方向提议和新灯共享同一 Quad。交点借用实际几何标识，不按材质或位置猜灯。均匀选灯后，面灯的条件密度为距离平方 / (面积 × 灯端余弦)，方向光输入为指向光源的方向与方向冲激积分强度，条件质量为 1。均匀天空仅在逃逸时求值，不参与 NEE。阴影射线沿几何法线偏移，保留快门时间，有限灯排除目标端点；真空下可见性乘透射率为 0 或 1。参照 [PBRT-v4 Light Interface](https://www.pbr-book.org/4ed/Light_Sources/Light_Interface)。
+- [integrators/integrator.h](../volumn-cloud-renderer/integrators/integrator.h)、`integrators/legacy_surface_integrator.h`、[integrators/surface_path_integrator.cpp](../volumn-cloud-renderer/integrators/surface_path_integrator.cpp)、`integrators/surface_path_integrator.h`、`render/render.{h,cpp}`、[app/main.cpp](../volumn-cloud-renderer/app/main.cpp)：默认仍为 Cornell + Legacy；采样器和积分器分别选择。新积分器对连续表面估计 β·f·Li·cos·V/(选灯 PMF × 条件密度或质量)，另用 BSDF 样本权重更新 β。仅当上一非 Delta 顶点已做 NEE 且紧接着命中覆盖范围内的面灯时跳过其发光，相机直见、Delta 后命中及未注册发光体保留。深度含端点：1 只见自发光或天空，2 允许一次散射后到达光源。参照 [PBRT-v4 路径积分](https://www.pbr-book.org/4ed/Light_Transport_I_Surface_Reflection/A_Better_Path_Tracer)，不照搬 MIS。
+- [CMakeLists.txt](../volumn-cloud-renderer/CMakeLists.txt)、[tests/](../volumn-cloud-renderer/tests/)：新增 `m3_bsdf.cpp`、`m3_light.cpp`、`m3_visibility.cpp`、`m3_integrator.cpp`、`check_nee_cli.cmake`；调整 `check_invalid_args.cmake`、`m2_sampling.cpp` 与 `odr_headers.h`。新增 sun 测试场景自动选用 NEE，显式请求 sun + Legacy 会被拒绝，以免无声漏算方向光。
+
+### 构建、测试与出图复现
+
+从仓库根目录运行；以下 PPM 是实际输出，交付 PNG 由临时 libpng 工具无损转存并逐通道回读比对，不引入渲染器依赖，未降噪或调整曝光。
+
+```bash
+D=$(mktemp -d)
+cmake -G Ninja -S volumn-cloud-renderer -B "$D/gcc" -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++
+cmake -G Ninja -S volumn-cloud-renderer -B "$D/clang" -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++
+cmake -G Ninja -S volumn-cloud-renderer -B "$D/san" -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_COMPILER=g++ \
+  -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie" -DCMAKE_EXE_LINKER_FLAGS=-no-pie
+for name in gcc clang san; do
+  cmake --build "$D/$name" --parallel 3
+  ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 ctest --test-dir "$D/$name" -j3 -V --no-tests=error
+done
+R="$D/gcc/volumn-cloud-renderer"
+"$R" 320 128 10 49 --integrator legacy --sampler stratified > "$D/cornell-legacy.ppm" 2> "$D/cornell-legacy.log"
+"$R" 320 128 10 49 --integrator nee --sampler stratified > "$D/cornell-nee.ppm" 2> "$D/cornell-nee.log"
+"$R" 320 128 2 49 --integrator nee --sampler stratified > "$D/cornell-nee-depth2.ppm" 2> "$D/cornell-nee-depth2.log"
+"$R" 720 100 8 49 --scene sun --integrator nee --sampler stratified > "$D/sun-nee.ppm" 2> "$D/sun-nee.log"
+```
+
+| 实际渲染图 | 检查重点 |
+|---|---|
+| [Cornell Legacy](../images/volumn-cloud-renderer/m3/cornell-legacy.png) / [Cornell NEE](../images/volumn-cloud-renderer/m3/cornell-nee.png) | 320²、128 spp、深度 10、seed 49。两图均保留面灯、玻璃球及焦散；玻璃采用不同 Fresnel 模型、样本消耗不同，不能作为只改变 NEE 的等时间性能对照。 |
+| [Cornell NEE 深度 2](../images/volumn-cloud-renderer/m3/cornell-nee-depth2.png) | 同配置仅改深度。遮挡区缺少多次反射填充，玻璃没有足够的路径长度穿过两层界面再接收照明。 |
+| [方向光与天空](../images/volumn-cloud-renderer/m3/sun-nee.png) | 720×480、100 spp、深度 8、seed 49。方向光形成硬阴影，天空照亮阴影区，镜面球反射地面与环境。 |
+
+### 本地结果与待验收事项
+
+- 改动前 GCC Release 12/12。改动后 GCC 11.4 Release、Clang 14 Release、GCC Debug ASan/UBSan 各 **17/17**，其中 16 项正向、1 项预期生产介质链接失败。Sanitizer 未启用泄漏检测，跳过 96 MiB 限额子用例；Release 均执行。6 个主要接口头独立编译通过。
+- 修改前后 Legacy 比较：沿用 M2 的 12 组 CLI × 两种采样模式，默认/显式 Legacy 输出均与 M2 逐字节相同，64² 基线哈希不变。NEE 的两场景 × 两采样器在 48 像素宽、16 spp、深度 8、seed 49 下跨编译器字节一致，改用 seed 47 输出不同。两场景小图的线性 Film 在编码前逐通道检查有限、非负及实际计数。
+- [解析对照](../volumn-cloud-renderer/tests/m3_integrator.cpp)：单位反照率漫反射面正对高度 1、边长 2、单位辐亮度的正方形灯。积分为 4 atan(1/√2)/(π√2) ≈ 0.554126。每算法 4 批 × 32,768 个样本，seed 421–424；NEE 均值 0.554783（SE 0.000774608），Legacy 0.554066（SE 0.000984232），均在 4 SE 内。另验证常量天空 ρL、方向光平面、双灯选灯概率、有限灯前后遮挡、运动遮挡、镜面与玻璃见灯及未注册发光体。10 万次玻璃法向反射率为 0.04022，期望 0.04。
+- 临时副本中分别注入重复计光（均值升至 1.1093）、漏除选灯 PMF、错误抑制镜面见灯，三种均被积分器测试拒绝。
+- **待独立复核**：光源测度、Delta 权重、发光去重、阴影端点与深度语义。当前仅真空、静态显式 Quad 灯、方向光与常量天空；玻璃阻断直线阴影连接，折射通过路径延续处理。尚未覆盖任意变换灯、退化/极端尺度、共面等距冲突或默认大图。保留硬深度截断，焦散仍有方差；未实现 M4 介质、M8 多策略 MIS 或开展性能结论性实验。
+
+## 2026-12-26 · M3.1：远距离球面自相交修复
+
+**状态：已在生产源码落实，通过本地验证，待 Architect Agent 独立复验。** 基线是 `d3b95b7` 上尚未提交的 M3 工作区，不是单独的 M2 提交。依据[首轮 P1 和补充验收](progress.md#m3-首轮验收)处理；未提交、未推送。
+
+### 根因和实现
+
+- 修复前先保存完整 M3 源码临时副本，GCC Release 17/17 通过，但最小反例方向光、漫反射天空和镜面天空均为 0。远距离求根后，沿射线重建的点可能落入球内，幅度超过原有的浮点偏移。此前的平面解析测试不能检出这个错误。
+- [求交模式](../volumn-cloud-renderer/geometry/hittable.h#L16)默认 Raw，保留原来的 t、命中点和法线；[新积分器](../volumn-cloud-renderer/integrators/surface_path_integrator.cpp#L35)明确请求 RefineSurface。[球面校正](../volumn-cloud-renderer/geometry/sphere.h#L49)在物体空间用快门时间 τ 的球心 c(τ)，由 q=o+td 计算 n=(q−c)/‖q−c‖，再取 p=c+rn。仅校正表面交互，不用 p 反推 t，不改变最近交点排序。校正模式忽略零半径球，对无法归一化的退化径向量报告错误。参照 [PBRT-v4 §6.2 Spheres：Refine sphere intersection point](https://www.pbr-book.org/4ed/Shapes/Spheres)。
+- `geometry/hittable_list.h`、`geometry/bvh.h` 与 `geometry/hittable.h` 的平移和旋转包装器传递查询模式；旋转后重新单位化校正法线。没有在 hit_record 中增加第二套缓存。发光、光源采样、阴影起点、BSDF 和续射线使用同一命中记录。未改变 offsetOrigin、tMin 或剔除起始物体。仅判断遮挡的查询仍用 Raw。旧派生类需适配第四个虚函数参数，`geometry/quad.h`、`media/constant_medium.h`、`tests/m2_geometry.cpp` 仅同步接口，未改变平面判据和介质算法。
+- [CMakeLists.txt](../volumn-cloud-renderer/CMakeLists.txt) 注册 [m3_sphere_spawn.cpp](../volumn-cloud-renderer/tests/m3_sphere_spawn.cpp)：最小反例、距离扫描、玻璃远侧、时变实例、非单位方向、非单位半径、两支与单叶 BVH、复用命中记录及近距离遮挡。
+
+### 构建与复验
+
+从仓库根目录在新的临时目录中运行：
+
+```bash
+D=$(mktemp -d)
+cmake -G Ninja -S volumn-cloud-renderer -B "$D/gcc" -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++
+cmake -G Ninja -S volumn-cloud-renderer -B "$D/clang" -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++
+cmake -G Ninja -S volumn-cloud-renderer -B "$D/san" -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_COMPILER=g++ \
+  -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie" -DCMAKE_EXE_LINKER_FLAGS=-no-pie
+for name in gcc clang san; do
+  cmake --build "$D/$name" --parallel 3
+  ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 ctest --test-dir "$D/$name" -j3 -V --no-tests=error
+done
+```
+
+- 修复前用相同的场景扫描代码链接临时副本，确认最小反例和以下各项错误数；修复后 GCC 11.4 Release、Clang 14 Release、GCC Debug ASan/UBSan 均 **18/18**，含 1 项已知生产介质链接缺陷复现。未开启泄漏检测，仅 Sanitizer 跳过 96 MiB 地址空间子用例。
+- 最小反例恢复为方向光 √0.99、两种天空场景 1（RGB 误差范数小于 1e−11）。每组 10,000 条射线，方向光 D=10/20/50 错误数从 0/1,539/3,443 降至 0/0/0；D=50 漫反射天空、镜面天空、IOR=1 玻璃、旋转平移运动玻璃分别从 3,440、3,440、5,156、4,671 降至 0。两种玻璃深度 2 都未提前逃逸，深度 3 都能看到天空。δ=1e−4、1e−7、1e−10 时无遮挡均为 1，加遮挡均为 0。
+- 16 组 CLI × 两种采样器，默认与显式 Legacy 在 GCC、Clang 下均与修复前 GCC 输出逐字节一致；Cornell 基线 SHA-256 仍为 `5ab883ea9d81a6107c624947f7ad2f5d3e5572752600784f200821cb42481463`。NEE 两场景 × 两采样器的 `54 17 10 895` 重复运行与跨编译器输出一致。
+- [修复前](../images/volumn-cloud-renderer/m3.1/sphere-before.png) 与 [修复后](../images/volumn-cloud-renderer/m3.1/sphere-refined.png)：临时 C++ 驱动调用对应版本的新积分器，320²、深度 2、每像素一条中心射线，观察点 (0,0,−50)，投影平面 z=0、宽高 2.2，白色单位球、黑背景、−Z 方向光强度 π。对单位方向 d 令 b²=2500(dₓ²+dᵧ²)，球内投影像素的解析值为 b²/50+d_z√(1−b²)。66,452 个球面像素中，线性红通道绝对误差不小于 1e−10 的个数由 22,864 降至 0，修复后最大误差约 2.26e−11。按项目显示编码写出并无损转存 PNG，未覆盖 M3 的四张历史图。
+- **待复验与限制**：请独立复核校正模式的传播、法线及远侧交点。此修复不提供任意尺度下的严格求根误差界，未处理首轮列出的 Quad 绝对阈值问题，也未进入 M4、M8。

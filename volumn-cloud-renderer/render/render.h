@@ -3,7 +3,7 @@
 
 #include "camera/camera.h"
 #include "render/film.h"
-#include "integrators/legacy_surface_integrator.h"
+#include "integrators/integrator.h"
 #include "render/render_config.h"
 #include "scene/scene.h"
 
@@ -21,6 +21,6 @@ private:
 };
 
 void render(RenderConfig const &config, Scene const &scene, Camera const &camera,
-            LegacySurfaceIntegrator const &integrator, Film &film);
+            Integrator const &integrator, Film &film);
 
 #endif // RENDER_H

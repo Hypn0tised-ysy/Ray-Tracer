@@ -10,6 +10,11 @@ set(invalid_cases
   "64|4|8|-1"
   "64|4|8|1|extra"
   "--help"
+  "4|--integrator|unknown"
+  "4|--scene|sun|--integrator|legacy"
+  "4|--scene|unknown"
+  "4|--integrator|legacy|--integrator|nee"
+  "4|--scene|sun|--sampler"
   "64|4|8|1|--sampler"
   "64|4|8|1|--sampler|unknown"
 )

@@ -49,7 +49,7 @@ CameraSample CameraStrata::sample(Sampler &sampler, int x, int y, int index,
 }
 
 void render(RenderConfig const &config, Scene const &scene, Camera const &camera,
-            LegacySurfaceIntegrator const &integrator, Film &film) {
+            Integrator const &integrator, Film &film) {
   if (config.width != camera.imageWidth() ||
       film.width() != camera.imageWidth() ||
       film.height() != camera.imageHeight()) {

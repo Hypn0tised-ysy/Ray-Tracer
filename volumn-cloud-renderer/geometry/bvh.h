@@ -49,19 +49,19 @@ public:
     }
   };
 
-  virtual bool hit(const Ray &ray_in, interval ray_range,
-                   hit_record &record) const override {
+  bool hit(const Ray &ray_in, interval ray_range, hit_record &record,
+           HitMode mode = HitMode::Raw) const override {
     if (!left || !bbox.hit(ray_in, ray_range))
       return false;
 
-    bool hit_left = left->hit(ray_in, ray_range, record);
+    bool hit_left = left->hit(ray_in, ray_range, record, mode);
     if (!right)
       return hit_left;
     bool hit_right =
         right->hit(ray_in,
                    hit_left ? interval(ray_range.min, record.factorOfDirection)
                             : ray_range,
-                   record);
+                   record, mode);
 
     return hit_left || hit_right;
   }

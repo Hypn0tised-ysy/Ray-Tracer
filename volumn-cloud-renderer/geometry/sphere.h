@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <stdexcept>
 
 class sphere : public hittable {
 public:
@@ -34,16 +35,29 @@ public:
 
   aabb bounding_box() const override { return bbox; }
 
-  hit_record generate_hit_record(Ray const &ray,
-                                 double factorOfDirection) const {
+  hit_record generate_hit_record(Ray const &ray, double factorOfDirection,
+                                 HitMode mode = HitMode::Raw) const {
     hit_record record;
 
+    record.primitive = this;
     record.material = material;
     record.factorOfDirection = factorOfDirection;
     record.hitPoint = ray.at(factorOfDirection);
-    vec3 unitOutwardNormal =
-        (record.hitPoint - center.at(ray.getTime())) / radius;
-    record.set_surface_normal(ray, unitOutwardNormal);
+    const point3 c = center.at(ray.getTime());
+    const vec3 radial = record.hitPoint - c;
+    vec3 outward;
+    if (mode == HitMode::RefineSurface) {
+      // At long range ray.at(t) may lie inside the sphere even after a
+      // roundoff-sized origin offset. Project before the instance transform.
+      const double length = radial.norm();
+      if (!(length > 0) || !std::isfinite(length))
+        throw std::domain_error("Cannot refine degenerate sphere intersection");
+      outward = radial / length;
+      record.hitPoint = c + radius * outward;
+    } else {
+      outward = radial / radius;
+    }
+    record.set_surface_normal(ray, outward);
 
     record.textureCoordinate.point = record.normalAgainstRay;
     get_sphere_uv(record.textureCoordinate);
@@ -51,12 +65,13 @@ public:
     return record;
   }
 
-  virtual bool hit(const Ray &ray, interval ray_range,
-                   hit_record &record) const override {
-
+  bool hit(const Ray &ray, interval ray_range, hit_record &record,
+           HitMode mode = HitMode::Raw) const override {
+    if (mode == HitMode::RefineSurface && radius == 0)
+      return false;
     double factorOfDirection;
     if (solveIntersection(ray, ray_range, factorOfDirection)) {
-      record = generate_hit_record(ray, factorOfDirection);
+      record = generate_hit_record(ray, factorOfDirection, mode);
 
       return true;
     }

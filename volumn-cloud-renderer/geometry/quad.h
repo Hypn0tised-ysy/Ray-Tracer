@@ -24,7 +24,7 @@ public:
   };
 
   bool hit(const Ray &ray, interval ray_range,
-           hit_record &record) const override {
+           hit_record &record, HitMode = HitMode::Raw) const override {
     double factroOfDirection;
     if (solveIntersection(ray, ray_range, factroOfDirection)) {
       auto intersection = ray.at(factroOfDirection);
@@ -40,6 +40,7 @@ public:
 
   void generate_hit_record(hit_record &record, Ray const &ray,
                            double factorOfDirection) const {
+    record.primitive = this;
     record.material = material;
     record.factorOfDirection = factorOfDirection;
     record.hitPoint = ray.at(factorOfDirection);
@@ -60,10 +61,27 @@ public:
     return distance_squared / (cosine * area);
   }
 
+  point3 pointAt(double a, double b) const { return p0 + a * u + b * v; }
+  vec3 outwardNormal() const { return normal; }
+  double surfaceArea() const { return area; }
+
+  // For solid-angle PDF queries use the actual sampling support, not the
+  // legacy hit() cutoffs on ray t and near-parallel directions.
+  double distanceToSurface(point3 origin, vec3 unitDirection) const {
+    const double denom = normal * unitDirection;
+    if (denom == 0)
+      return 0;
+    const double distance = ((p0 - origin) * normal) / denom;
+    if (!(distance > 0) || !std::isfinite(distance))
+      return 0;
+    hit_record uv;
+    return is_interior(origin + distance * unitDirection, uv) ? distance : 0;
+  }
+
   vec3 random(const point3 &origin, Sampler &sampler) const override {
     auto random_u = sampler.next1D();
     auto random_v = sampler.next1D();
-    auto random_point = p0 + random_u * u + random_v * v;
+    auto random_point = pointAt(random_u, random_v);
     return unit_vector(random_point - origin);
   }
 

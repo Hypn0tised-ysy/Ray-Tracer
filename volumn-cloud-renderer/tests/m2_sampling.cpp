@@ -1,3 +1,4 @@
+#include "integrators/legacy_surface_integrator.h"
 #include "shading/material.h"
 #include "render/render.h"
 #include "sampling/sampling.h"

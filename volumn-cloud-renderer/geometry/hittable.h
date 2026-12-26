@@ -10,9 +10,16 @@
 #include "core/vec3.h"
 #include <memory>
 
+// Raw retains the tutorial's ray.at(t) for Legacy and distance-only queries.
+// RefineSurface lets the primitive correct the shading point in object space.
+// The intersection parameter and the ordering of hits are never reprojected.
+enum class HitMode { Raw, RefineSurface };
+
 class Material;
+class hittable;
 class hit_record {
 public:
+  const hittable *primitive = nullptr; // borrowed; identity for NEE coverage
   double factorOfDirection;
   bool frontFace;
   point3 hitPoint;
@@ -29,7 +36,7 @@ public:
 class hittable {
 public:
   virtual bool hit(const Ray &ray, interval ray_range,
-                   hit_record &record) const = 0;
+                   hit_record &record, HitMode mode = HitMode::Raw) const = 0;
   virtual ~hittable() = default;
   virtual aabb bounding_box() const = 0;
 
@@ -47,9 +54,9 @@ public:
   translate(shared_ptr<hittable> object, const vec3 &offset)
       : object(object), offset(offset) {}
   bool hit(const Ray &ray, interval ray_range,
-           hit_record &record) const override {
+           hit_record &record, HitMode mode = HitMode::Raw) const override {
     Ray offset_ray(ray.getOrigin() - offset, ray.getDirection(), ray.getTime());
-    if (!object->hit(offset_ray, ray_range, record))
+    if (!object->hit(offset_ray, ray_range, record, mode))
       return false;
 
     record.hitPoint += offset;
@@ -103,7 +110,8 @@ public:
 
     bbox = aabb(min, max);
   }
-  bool hit(const Ray &r, interval ray_t, hit_record &rec) const override {
+  bool hit(const Ray &r, interval ray_t, hit_record &rec,
+           HitMode mode = HitMode::Raw) const override {
 
     // Transform the ray from world space to object space.
 
@@ -122,7 +130,7 @@ public:
     // Determine whether an intersection exists in object space (and if so,
     // where).
 
-    if (!object->hit(rotated_r, ray_t, rec))
+    if (!object->hit(rotated_r, ray_t, rec, mode))
       return false;
 
     // Transform the intersection from object space back to world space.
@@ -137,6 +145,8 @@ public:
                                 rec.normalAgainstRay.y,
                                 (-sin_theta * rec.normalAgainstRay.x) +
                                     (cos_theta * rec.normalAgainstRay.z));
+    if (mode == HitMode::RefineSurface)
+      rec.normalAgainstRay = unit_vector(rec.normalAgainstRay);
 
     return true;
   }

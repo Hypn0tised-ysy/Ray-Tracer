@@ -260,7 +260,7 @@ $$
 | P1 | [rtw_image.h:59](../src/restOfYourLife/rtw_image.h#L59) 拥有两块裸内存却可浅拷贝；ASan 已复现。`load` 再次调用也会覆盖旧指针 | 禁拷贝并支持安全移动，或用 RAII 数组；先加载到临时所有者再替换。测试成功、失败、重新加载、析构。 |
 | P1 | [列表采样](../src/restOfYourLife/hittable_list.h#L46) 对空集合做倒数并可能索引 `objects[0]`；[相机](../src/restOfYourLife/camera.h#L156) 无条件构造混合 PDF，无有限正分母检查 | 无灯时只采材质且权重为 1；零贡献直接结束，非法 PDF 记录并定位，不能用任意 epsilon 偷改分母。 |
 | P1 | [metal::Scatter](../src/restOfYourLife/material.h#L80) 对 fuzz 后落入表面下方的射线仍返回 true，与第二册及设备实现不同；非零 fuzz 仍走 `skip_pdf` | 保留 legacy 外观作回归，明确不是有可求值 PDF 的物理粗糙金属。先测掠射半球，再决定是否另加微表面 BSDF。 |
-| P1 | [run.sh:57](../run.sh#L57) 合并 stdout/stderr，且不转发场景号；[nextWeek/main.cpp:48](../src/nextWeek/main.cpp#L48) 捕获参数错误后返回成功 | 分离图像、诊断和计时流，参数错误返回非零；按 PPM token 而非文件是否存在验收。 |
+| P1 | [run.sh:57](../script/run/run.sh#L57) 合并 stdout/stderr，且不转发场景号；[nextWeek/main.cpp:48](../src/nextWeek/main.cpp#L48) 捕获参数错误后返回成功 | 分离图像、诊断和计时流，参数错误返回非零；按 PPM token 而非文件是否存在验收。 |
 | P2 | [hittable_list.h:7](../src/restOfYourLife/hittable_list.h#L7)、[sphere.h:8](../src/restOfYourLife/sphere.h#L8) 跨引用第二册，同名 include guard 掩盖差异；`clear()` 未清 bbox；[bvh_node](../src/restOfYourLife/bvh.h#L32) 空范围没有递归终止条件 | 改为本目标自洽的 include；空集合显式表示；测试 clear 后重建及空场景。 |
 | P2 | [color.h:26](../src/restOfYourLife/color.h#L26) 清 NaN 后又从原始通道读值；目前 `linear_to_gamma` 的比较恰使 NaN 变黑，正无穷会饱和。`sqrt_spp` 截断且输入 0 会除零 | 在 Film 累积前检查非有限样本并计数；记录请求/实际 spp，拒绝非法配置。 |
 

@@ -33,11 +33,11 @@ public:
   }
 
   bool hit(Ray const &ray, interval ray_range,
-           hit_record &record) const override {
+           hit_record &record, HitMode mode = HitMode::Raw) const override {
     hit_record temp_record;
     bool hit_anything = false;
     for (const auto &object : objects) {
-      if (object->hit(ray, ray_range, temp_record)) {
+      if (object->hit(ray, ray_range, temp_record, mode)) {
         hit_anything = true;
         ray_range.max = temp_record.factorOfDirection;
         record = temp_record;
