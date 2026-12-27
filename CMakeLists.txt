@@ -1,6 +1,8 @@
 cmake_minimum_required(VERSION 3.1.0...3.27.0)
 
 project("RayTracer" LANGUAGES CXX CUDA)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
 # C++ language standard
 set(CMAKE_CXX_STANDARD 11)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

@@ -1,0 +1,7 @@
+CompileFlags:
+  CompilationDatabase: build
+---
+If:
+  PathMatch: volumn-cloud-renderer/.*
+CompileFlags:
+  CompilationDatabase: build/volumn-cloud-renderer
