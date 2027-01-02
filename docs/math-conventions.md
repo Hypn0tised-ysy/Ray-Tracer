@@ -78,6 +78,56 @@ $$
 - [光源](../volumn-cloud-renderer/lights/light.h#L11)：`wi` 从接收点指向光源。单面 Quad 正面条件密度 $q_\omega=r^2/(A\cos\theta_L)$，方向光条件质量为 1，强度已对方向冲激积分。一次直连为 $\beta\odot f\odot L_i\,\cos\theta\,V/(P_l q_l)$，其中 $P_l$ 为选灯 PMF，$q_l$ 按光源类型取密度或质量。[真空可见性](../volumn-cloud-renderer/scene/scene.cpp#L53) 为 0 或 1，不是未来介质的完整阴影透射率。
 - [计光与深度](../volumn-cloud-renderer/integrators/surface_path_integrator.cpp#L46)：常量天空只在逃逸时计入。仅当上一个连续散射顶点已采用 NEE，才抑制下一跳命中已注册面灯的发光；相机直见、Delta 后命中及未注册发光体保留。深度 1 只见发光或天空，深度 2 允许一次散射后见灯。M4 的纯介质边界不应被当成新的散射顶点。
 
+## M4 均匀介质契约
+
+**2027-01-02 · 已确认的设计约定，非已实现行为。** 仅适用于[新介质路径](architecture-review.md#9-m4-均匀参与介质)，不改变第 5 节旧介质或 M3 真空基线。世界长度暂不指定为米，时间为快门时间，与距离和光学厚度不同。
+
+**M4.1 · 物理量与距离。** 有限标量 $\sigma_t\ge0$，有限 RGB 反照率 $\boldsymbol{\alpha}\in[0,1]^3$，每通道 $\sigma_{s,c}=\sigma_t\alpha_c$、$\sigma_{a,c}=\sigma_t(1-\alpha_c)$，三个系数均为世界长度的倒数。零消光时两者为零，反照率不参与计算，不做 $0/0$。非发光。对 $r(t)=o+td$，$d$ 有限且非零，前向段 $0\le t_0\le t_1$，起点参数有限，终点允许 $+\infty$：
+
+$$
+x_0=r(t_0),\quad \hat d=d/\|d\|,\quad D=(t_1-t_0)\|d\|,\quad
+x(s)=x_0+s\hat d,\quad t(s)=t_0+s/\|d\|.
+$$
+
+不把校正后的表面点反推为几何参数。均匀段 $T(D)=\exp(-\sigma_tD)$；$D=0$ 或 $\sigma_t=0$ 先返回 1，避免 $0\cdot\infty$；正消光无限段返回 0。解析 Tr 不消耗随机数。分段透射率相乘，光学厚度相加；若世界尺寸放大 $k>0$ 倍而保持光学厚度，系数应除以 $k$。
+
+**M4.2 · 介质状态。** 由 [frontFace 与迎射线法线](../volumn-cloud-renderer/geometry/hittable.h#L30)还原外法线 $n_g$。附有内外接口时，出射方向与 $n_g$ 点积为正取外侧、负取内侧；纯切触无穿越，不切换。没有接口则延续当前介质。反射不换侧，透射才换侧。纯边界只推进几何游标，不能扣掉一段固定物理长度、改变快门时间或视为散射。
+
+**M4.3 · 距离与事件测度。** 对 $\sigma_t>0,D>0$，用 [nextOpen1D](../volumn-cloud-renderer/sampling/sampler.h#L45) 产生 $U\in(0,1)$，取 $S=-\log(1-U)/\sigma_t$，数值上用 `-std::log1p(-u)/sigmaT`。$S<D$ 为碰撞，否则逃逸。真空和零长度段直接逃逸。碰撞密度相对世界长度 $ds$，换成 $dt$ 再乘 $\|d\|$；逃逸是离散质量，不是出口距离密度：
+
+$$
+q_s(s)=\sigma_t T(s),\quad 0\le s<D,\qquad
+P_{\rm esc}=T(D),\qquad \int_0^D q_s(s)\,ds+P_{\rm esc}=1.
+$$
+
+$$
+W_{\rm collision}=\frac{T(s)\boldsymbol{\sigma}_s}{q_s(s)}=\boldsymbol{\alpha},
+\qquad W_{\rm escape}=1.
+$$
+
+直接返回化简后的权重，不用数值下溢后的透射率做除法。先用 RGB 分量乘更新一次吞吐量，再估计直连或方向延续。全零权重可终止，不再按反照率抽吸收/散射。不同均匀段在到达界面后可用新随机数重新抽样，这是指数分布的无记忆性；不在同一段重复抽样取最小值。
+
+仅统计碰撞样本时，有限正长度段的 CDF 与均值是条件量，不能用无限指数分布的均值 $1/\sigma_t$ 作参考：
+
+$$
+F(s\mid S<D)=\frac{1-e^{-\sigma_t s}}{1-e^{-\sigma_tD}},
+\qquad E[S\mid S<D]=\frac{1}{\sigma_t}-\frac{D}{e^{\sigma_tD}-1}.
+$$
+
+**相函数。** 世界空间单位方向均向外，$\omega_o=-\hat d$ 指向上一顶点，$\omega_i$ 指向下一点。各向同性 $p=q_\omega=1/(4\pi)$，测度为全球立体角 $d\omega$。方向样本若返回 value 和 pdf，则延续只乘一次 $p/q_\omega=1$，无表面余弦、反照率或额外距离 PDF。真实事件从 $x(S)$ 出发，不使用伪法线偏移。
+
+**M4.4 · 直接光照。** 令 $\beta$ 已含当前距离事件权重，$V$ 为实体可见性，$T_k$ 为阴影段透射率，$P_l$ 为选灯 PMF，$q_l$ 为条件方向密度或 Delta 质量。一次 NEE 贡献为
+
+$$
+\Delta L=\frac{\beta\odot F\odot L_i}{P_lq_l}\,V\prod_k T_k,\qquad
+F=\begin{cases}
+f_s\,|n\cdot\omega_i| & \text{surface},\\
+p(\omega_o,\omega_i) & \text{medium}.
+\end{cases}
+$$
+
+阴影查询已返回 $V\prod_k T_k$ 时只乘一次；不再抽主路径式碰撞。主路径若已抽自由程，不能再乘该段 Tr；若单独计算确定性直达项，则应显式乘 Tr，不能把两种直达估计直接相加。方向光只由 NEE 处理，常量天空由逃逸处理。已覆盖的注册面灯沿用 M3 发光去重，穿过纯界面不重置状态。权重推导只针对所估计的路径项；限制一次体散射或有限深度对完整解仍有截断偏差。
+
 ## 待定事项
 
 以下均不是原版已实现的约定。确定后应记录适用版本、公式与测试，不覆盖上述历史行为。
@@ -86,5 +136,5 @@ $$
 |---|---|
 | 介质方向与 HG 符号 | 候选沿用 PBRT 双向外：$\omega_o=-\hat d_{\rm in}$，$\omega_i$ 指向下一点。令 $\mu=\omega_o\cdot\omega_i$，则分母含 $1+g^2+2g\mu$，$E[\mu]=-g$。若以传播方向量角，改用减号，均值为 $g$。正 $g$ 都应偏向沿原传播方向前进。 |
 | 物理单位、介质和体素空间 | 待定世界尺度、稠密网格中心/节点、越界背景、缩放与端点策略。候选为世界点 → 逆介质变换 → NanoVDB 自带 world-to-index；不能把边界球变换重复施加到密度。用仿射场、负索引、方向缩放与已知光学厚度验证。 |
-| 权重与测度接口 | 待定标量或分通道消光、吸收分类、样本是否自带权重、灯 PMF 与 MIS 接口、RR 和深度语义。相函数不带余弦，Null 不是真实散射，独立阴影 Tr 与自由程不可重复计权。 |
+| 权重与测度接口 | M4 已选择标量消光、加权吸收与预除距离概率的样本权重，见上节。分通道消光、MIS 接口、RR 与后续多散射深度策略仍待定。Null 不是真实散射。 |
 | Sampler 与 Film | M2 两种模式见上。长期默认策略、生产多线程调度、滤波、线性文件格式和色彩标定仍待定。 |

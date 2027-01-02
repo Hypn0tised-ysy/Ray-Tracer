@@ -6,6 +6,8 @@
 
 **后续接手**：[协作与构建入口](../AGENTS.md) · [当前进度与验收](progress.md) · [已定决策和候选方案](decisions.md) · [现有数学约定](math-conventions.md)
 
+**2027-01-02 · M4 设计已确认**：[第 9 节](#9-m4-均匀参与介质)是当前设计；首个实施单元见 [M4.1](#m41-介质模型与解析透射率)。下方第 1–8 节保留 Task 01 评审历史，不重复初始化。
+
 ## 评审结论
 
 **给 DeepSeek 的起步要求：先从 `main` 新建并切换到 `volumn-cloud-rendering` 分支，再把 [src/restOfYourLife/](../src/restOfYourLife/) 的全部内容原样复制到仓库根目录下新建的 `volumn-cloud-renderer/`。** 后续渲染器实现和重构都在新目录内进行，原第三册作为只读的 Cornell Box 回归基线。具体命令见[第 7.4 节](#74-deepseek-实现指引m0)。
@@ -562,3 +564,141 @@ M0 不更换 RNG、不修材质外观、不引入新体积算法。第 7.1 节�
 4. **计时与计数。** 记录 Git 版本、数据校验值、编译器/优化、CPU、WSL 配额、线程数、图像尺寸、实际 spp、采样器、seed、深度/RR、上界分辨率。分开加载、建表、纯渲染、写图和端到端墙钟时间；预热后重复至少 5 次，报中位数与离散程度。Samples/s = 实际相机样本数 / 纯渲染秒数；记录峰值 RSS 和网格字节数。
 5. **统计口径。** Density Queries 按一次标量场查询计，八个体素访问另计；区分主路径、阴影和预处理。主路径记候选、Null、真实散射、吸收，Ratio 阴影只记候选与查询，不混入真实事件；另报每相机样本和每单位长度成本。若采用加权吸收，明确统计的是“接受的消光事件”还是“非零权重散射”。线程局部计数结束后归并，避免每次密度访问争用全局原子。
 6. **研究选题建议。** 首先回答“局部上界减少的密度查询能否抵消 DDA 与建表开销”。把全局上界作为正确性基线，比较等 spp、等时间 RMSE、峰值内存与预处理摊销，再根据数据决定是否值得做自适应划分。没有实测前不宣称任何方案加速。
+
+## 9. M4 均匀参与介质
+
+**2027-01-02 · 项目负责人确认设计，尚未实施或验收。** 基线为 `volumn-cloud-rendering@82967ea`（M3/M3.1 实现 `10d0f98`）。本节细化第 8 节 M4 条目；与第 7.3 节早期草案不同时，以本节、[D06–D13](decisions.md#m4-设计决策)和 [M4 数学契约](math-conventions.md#m4-均匀介质契约)为准。实施顺序为 **M4.1 → M4.2 → M4.3 → M4.4**，按子阶段交付和独立验收。确认总体方向不等于一次性下达全部实现。
+
+### 9.1 职责与依赖
+
+几何只回答“最近的表面或界面在哪里”；介质采样只回答“在到达这个端点以前是否发生消光”。旧 [constant_medium::hit](../volumn-cloud-renderer/media/constant_medium.h#L27) 在求交中消耗随机数。重复访问同一段两次再取最近事件，会把生存概率从 $e^{-\sigma_tD}$ 改为 $e^{-2\sigma_tD}$。M2 修复了单叶双访问，但不能让新介质的物理结果依赖 BVH 遍历次数。**只有确定性边界进入加速结构，随机事件不作为几何叶子。**
+
+复用 [Camera](../volumn-cloud-renderer/camera/camera.h#L59)、[render](../volumn-cloud-renderer/render/render.cpp#L51)、[Sampler](../volumn-cloud-renderer/sampling/sampler.h)、[Film](../volumn-cloud-renderer/render/film.h#L25)、[Integrator 接口](../volumn-cloud-renderer/integrators/integrator.h#L10)、[BSDF](../volumn-cloud-renderer/shading/bsdf.h) 与 [LightSample](../volumn-cloud-renderer/lights/light.h#L13)。保留 Legacy 兼容路径和 M3 真空表面路径作对照，不让不支持介质的入口静默忽略介质。无需升级 C++11、改变相机采样预算或重写几何库。
+
+下图描述 M4.4 的受限验证路径及向 M5 的扩展点。主路径与阴影连接共用确定性分段，不共用随机碰撞结果。
+
+```mermaid
+flowchart TD
+    A["主射线 + 初始介质"] --> B["查询最近表面、界面或环境"]
+    B --> C["以原始 t 裁剪，构造世界距离段"]
+    C --> D{"真空或自由程逃逸？"}
+    D -->|否| E["真实体事件：乘一次反照率"]
+    D -->|是| F{"到达的端点"}
+    F -->|纯界面| G["切换介质，推进同一射线的游标"]
+    G --> B
+    F -->|表面| H["发光判定与 BSDF"]
+    F -->|环境| I["按路径权重计天空"]
+    E --> J["相函数直连"]
+    H -->|连续散射| K["BSDF 直连"]
+    J --> L["选灯，构造独立阴影连接"]
+    K --> L
+    L --> M["逐段解析 Tr；实体阻挡则为 0"]
+    H -->|表面延续| B
+    E -.->|M5 多次体散射| B
+```
+
+### 9.2 接口与状态
+
+以下为职责草案，类名、文件拆分和是否使用包装器由实现者按现有风格选择。M4 只有一种介质和一种相函数，可先用值类型；物理属性不绑定积分器、随机流或未来的跟踪策略。
+
+```cpp
+// M4.1：世界长度单位；从原 Ray 的 [t0,t1] 构造。
+struct MediumSegment { point3 origin; vec3 unitDirection; double length, time; };
+struct MediumProperties { double sigmaT; color3 albedo; };
+struct Medium {
+    MediumProperties propertiesAt(point3 pWorld) const; // 均匀介质为常量
+};
+double estimateTr(const Medium&, const MediumSegment&); // 解析值，不用 RNG
+
+// M4.2：空介质指针为真空；未附接口的普通表面继承当前介质。
+struct MediumInterface { const Medium *inside, *outside; };
+enum class SurfaceKind { MaterialSurface, MediumBoundary };
+struct ShadowSegment { Ray ray; double tMax; const Medium* medium; };
+
+// M4.3：距离从段起点量起；Escape 时 distance = length。
+struct MediumSample {
+    enum class Kind { Escape, Collision } kind;
+    double distance;
+    color3 weight; // 只含距离/事件权重，已除相应概率
+};
+MediumSample sampleFreeFlight(const Medium&, const MediumSegment&, Sampler&);
+struct PhaseSample { vec3 wi; double value, pdf; }; // 方向延续乘一次 value/pdf
+struct PhaseFunction {
+    double eval(vec3 wo, vec3 wi) const;
+    double pdf(vec3 wo, vec3 wi) const;
+    PhaseSample sample(vec3 wo, Sampler&) const;
+};
+struct MediumInteraction {
+    point3 p; vec3 wo; double time;
+    const Medium* medium;
+    const PhaseFunction* phase;
+};
+```
+
+- **所有权**：Scene 持有不可变介质资源，介质持有相函数；交互和路径只借用稳定地址。例如用 `shared_ptr<const Medium>` 管理资源，不借用会因容器扩容而失效的元素地址。验证场景复制、移动和原对象析构后的引用有效性。
+- **路径状态**：积分器维护射线、当前介质、RGB 吞吐量、真实散射深度及上一个真实顶点的 NEE 覆盖状态，不向基础 Ray 或 Camera 塞入输运逻辑。由场景显式指定相机初始介质；首版要求所有镜头起点在整个快门区间内位于指定一侧。跨界镜头、重叠介质、重合界面与不明确的初始侧不在支持范围内。
+- **交点**：在确定性命中记录中显式区分普通表面与纯界面，介质接口可附着于边界；不能以空材质或空 BSDF 作为唯一判据，发光面也可能没有散射。每次成功求交完整写入或清空元数据，防止[列表](../volumn-cloud-renderer/geometry/hittable_list.h#L35)和 [BVH](../volumn-cloud-renderer/geometry/bvh.h#L52) 复用记录时串用上一交点属性。保留原始几何身份用于面灯去重。
+- **分段**：主路径按最近几何端点截断自由程。纯界面不折射、不偏移物理段长，保持原射线及快门时间，仅推进查询下界并更新介质。区分物理段起点与排除已处理根的查询下界；兼顾球的开区间和 Quad 的闭区间。切触不换侧，无法前进应诊断，不能用固定参数增量或静默截断掩盖死循环。真实表面继续用 M3.1 校正点及出射侧偏移，但用原始 $t$ 排序和计长。
+- **阴影**：扩展 [visibilityTr](../volumn-cloud-renderer/scene/scene.cpp#L53)，明确传入起始介质和连接区间。表面起点按出射侧偏移；体起点直接取事件位置。有限灯排除目标端点，偏移后重新确定有效连接；方向光追踪至无穷远。逐段累积 Tr，普通实体（含玻璃）阻断直线连接，折射交给路径延续。纯界面不阻挡，也不消耗深度、重置 NEE 标记或改变吞吐量。
+
+### 9.3 分阶段实施与独立验收
+
+#### M4.1 介质模型与解析透射率
+
+**首个实施单元。** 在 [media/](../volumn-cloud-renderer/media/) 建立均匀介质属性、从非单位 Ray 区间构造世界距离段的入口及解析 Tr。测试可直接构造射线与介质，不依赖场景、BVH 或积分器。同步处理旧 [sphere_pdf 构造](../volumn-cloud-renderer/sampling/pdf.h#L23)缺定义：提供生产定义，移除[测试桩](../volumn-cloud-renderer/tests/medium_statistics.cpp#L9)，把[预期链接失败流程](../volumn-cloud-renderer/CMakeLists.txt#L43)替换为正常构建、链接并运行的正向测试，保留单叶统计回归与双翻译单元覆盖。修复链接不等于认可旧体事件结构。
+
+**本次不做**：介质界面、Scene 或积分器接线、随机自由程、相函数、CLI 新场景或体积出图。不得为此修改原三册、CUDA 或 M3 求交行为。
+
+| 检查 | 输入与合格条件 |
+|---|---|
+| 世界距离 | 同一几何段取方向模长 0.125、1、7、11，反向调整参数区间。覆盖非零入口、起点、单位方向、段长、段内点和时间；例如沿 +Z、模长 7、区间 $[1/7,3/7]$，段长为 2。 |
+| 解析 Tr | $(\sigma_t,D)=(0,10),(0.5,0),(0.5,2),(1,2),(2,5)$ 分别为 $1,1,e^{-1},e^{-2},e^{-10}$。普通值绝对误差不超过 $10^{-10}$，零长度或零消光严格为 1。另验分段相乘、长度与系数反向缩放、极薄及极厚段。 |
+| 边界与异常 | 正消光无限段为 0，零消光无限段为 1；Tr 有限且在 $[0,1]$，无随机消耗。拒绝零方向、非法区间、负或非有限系数、非有限或越界 RGB 反照率；允许合法的正无穷终点。 |
+| 兼容性 | 全部正式测试通过，原链接缺陷不再以预期失败或测试桩通过；保留 Cornell 字节回归与 M3 真空测试。报告新测试数，不以旧 18 项为固定总数。 |
+
+交付包括生产接口、正式 CTest、上述数值对照与[实施记录](working_progress.md)。**到此停下，交由 Architect 独立验收。**
+
+#### M4.2 确定性边界与阴影透射率
+
+接入介质所有权、显式内外侧、初始介质、确定性边界遍历与阴影 Tr，仍不抽自由程。若使用 Quad 盒，处理[固定平行阈值](../volumn-cloud-renderer/geometry/quad.h#L105)导致的漏交，至少在新查询路径验证同方向模长 1 与 $10^{-9}$ 的结果一致，不改变 Legacy 基线。加速用的 [AABB 填充](../volumn-cloud-renderer/geometry/aabb.h#L85)不是物理边界厚度。
+
+- 球外射入，半径 $R$、冲击参数 $b<R$ 时弦长 $2\sqrt{R^2-b^2}$；球心出发只走 $R$。单位球、$\sigma_t=0.5$ 时，直径与球心出发分别为 $e^{-1}$、$e^{-0.5}$。另测切触、未命中、靠近界面、刚体实例、时间和非单位方向。
+- 两段 $(0.5,2)$、$(0.25,4)$ 之间为真空，累计 Tr 为 $e^{-2}$。有实体挡在灯前为 0，挡在灯后不影响；灯在介质内则只积到灯。检查有限灯、方向光、薄层及同一物体远侧。
+- 非歧义射线的列表与 BVH 逐段核对介质身份、顺序、端点及段长，普通 Tr 绝对误差不超过 $10^{-10}$。无重复边界、无漏段、无随机消耗。另验无界面表面继承介质、反射留在原侧、透射按出射方向换侧。
+
+#### M4.3 自由程与各向同性相函数
+
+在 M4.1 的世界距离段上实现指数采样、Escape / Collision 权重、真实事件和各向同性方向采样。M4.2 提供几何裁剪，不能把随机逻辑塞回几何。统计公式见 [M4 数学契约](math-conventions.md#m4-均匀介质契约)。
+
+- $\sigma_t=0.5,D=2$，每组 200,000 次，理论碰撞率 $1-e^{-1}\approx0.632121$，按四倍二项标准误，容差约 0.00431318。固定多个 seed、两种采样器和多种模长；同一随机输入与同一段，直接查询、列表、BVH 的事件应一致。真空和零长度段直接逃逸，不消耗随机数。
+- 不能只验碰撞率。对碰撞样本检查 $s/D=0.25,0.5,0.75$ 处的条件 CDF 及条件均距（本例约 0.83604659），按实际碰撞样本数计算标准误。逐事件核对位置、时间和续射线起点。以 $(0.2,0.5,0.8)$ 及全零、全一反照率验证碰撞权重；逃逸始终为白色单位权重。
+- 检查相函数球面积分为 1，方向单位长度，求值与采样 PDF 一致，$p/q=1$。多个入射方向下，$\mu=\omega_o\cdot\omega_i$ 的一阶、二阶矩分别为 0、$1/3$，方向分量均值为 0。随机量按预设 4 SE 核对，确定性恒等式用数值容差。
+
+#### M4.4 单次体散射与端到端验证
+
+用受限验证路径连接主段、表面和体积 NEE、独立阴影 Tr 及线性 Film。明确区分零次体散射直达项与恰好一次体散射项；后者只连接光源，不把第二次体散射计入参考。不是完整多散射解。沿用 M3 的方向光、天空、注册面灯分工；纯界面不改变上一次真实顶点的计光状态。
+
+| 场景 | 线性参考与检查目的 |
+|---|---|
+| 真空退化 | 用 Cornell、Sun、直见面灯、镜面及玻璃对照 M3。加入无衰减纯边界后不改变深度、可见性与计光；随机调用次序相同时逐样本比较。 |
+| 纯吸收板 | 单位发光背景，$\alpha=0,\sigma_t=0.5,D=2$，结果为 $e^{-1}$。分别检查解析衰减与随机逃逸均值；重复乘主段 Tr 会错误地得到 $e^{-2}$。 |
+| 表面阴影 | 相机段真空，白色 Lambertian 正对积分强度为 $\pi$ 的方向光，仅阴影连接穿过吸收介质。结果为 $e^{-\sigma_tD}$；加不透明遮挡后为 0。 |
+| 逆向照明平板 | 沿法线观察，光源在远侧，黑环境，仅统计一次体散射。$L_\delta=4\pi,\sigma_t=0.5,\alpha=0.8,D=2$，每通道为 $0.8e^{-1}\approx0.29430355$。检查反照率与两段衰减；推导见[第 6.1 节](#61-建议固定的数学契约)。 |
+| 双灯与方向 | 将上一场景的方向光拆成两盏同向、各半强度的灯，均匀选一盏后均值不变；漏除选灯 PMF 会减半。另在均匀球心固定一次各向同性体事件，保持入射方向不变，将同强度方向光从轴向旋到垂直方向。各方向阴影段等长，直连应相同，不能乘伪表面余弦。 |
+
+普通确定性参考绝对误差不超过 $10^{-10}$；随机辐亮度至少 8 个独立种子批次，预先固定预算，逐通道按批均值的 4 SE 验证。故障注入在临时副本中分别验证：误用 $t$、重复乘主段 Tr 或反照率、遗漏阴影 Tr、纯界面错误重置计光等会被拒绝。统计通过不是无偏性证明。
+
+### 9.4 回归与图像产出
+
+每个子阶段从全新临时目录独立构建 [CPU 目标](../volumn-cloud-renderer/CMakeLists.txt)，运行 GCC Release、Clang Release、GCC Debug ASan/UBSan 的完整 CTest，按[构建指南](../AGENTS.md#构建与验证)和[实验协议](#81-回归与实验协议)记录版本、命令、实际样本量、种子、误差与未覆盖项。明确 LeakSanitizer 是否开启。保留 M3.1 球面自相交和近距离遮挡回归。实现者自测与 Architect 独立验收分开记录。
+
+| 阶段 | 可视化产出（建议，非已生成结果） |
+|---|---|
+| M4.1 | 主要输出为测试与数值表。可画不同消光系数的 Tr–距离曲线；没有新体积渲染图。 |
+| M4.2 | 可用测试射线生成单位球弦长图、透射率灰度图或多层介质遮光图。平行射线正视吸收球，中心最暗，轮廓趋近白色；这是透射率，不是散射亮度。 |
+| M4.3 | 可画自由程直方图与理论密度、条件 CDF 对照、球面方向分布。直方图若只统计碰撞，理论曲线也必须按碰撞概率归一化。 |
+| M4.4 | 可输出纯吸收球衬棋盘背景、方向光穿过介质投到漫反射地面、黑背景下侧照均匀烟雾球或烟雾盒，以及逆光板的解析 / 采样 / 线性误差图。侧照图展示单次散射，逆光板正视时应近似均匀。 |
+
+图像沿用现有 PPM 显示输出，可另存 PNG 预览。对照图固定相机、光照、曝光和显示映射；误差从线性样本或 Film 计算，不从 PPM 反推。**示意图不能替代解析与统计验收。** HG、完整 VolPath、多重散射与 RR 留到 M5；空间密度变化、Tracking、MIS、NanoVDB / Disney Cloud 分别见 M6–M9。M4 不预设论文创新点或性能结论。
+
+**PBRT-v4 对照**：除[第 6.2 节](#62-pbrt-v4-对照索引)外，核对同一版本的 [MediumInterface](https://github.com/mmp/pbrt-v4/blob/b606ad9939ba076952c99e3a1a3e0a5d10f37fd9/src/pbrt/base/medium.h#L102)、[GetMedium / MediumInteraction](https://github.com/mmp/pbrt-v4/blob/b606ad9939ba076952c99e3a1a3e0a5d10f37fd9/src/pbrt/interaction.h#L117)、[HomogeneousMedium](https://github.com/mmp/pbrt-v4/blob/b606ad9939ba076952c99e3a1a3e0a5d10f37fd9/src/pbrt/media.h#L216)。借鉴内外侧、事件与分段职责，不移植光谱概率比、TaggedPointer 或通用 Majorant 回调。
