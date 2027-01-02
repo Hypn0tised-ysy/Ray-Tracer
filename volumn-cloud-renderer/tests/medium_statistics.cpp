@@ -6,9 +6,6 @@
 #include <iostream>
 #include <memory>
 
-// Test-only stub: the separate production link probe must still fail.
-sphere_pdf::sphere_pdf() {}
-
 bool checkRate(unsigned seed, SamplerMode mode, double scale) {
   Sampler directSampler(seed, mode), treeSampler(seed, mode);
   auto boundary = std::make_shared<sphere>(point3(0, 0, 0), 1.0, nullptr);

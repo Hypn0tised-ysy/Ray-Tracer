@@ -8,6 +8,7 @@
 #include "core/color.h"
 #include "core/common.h"
 #include "media/constant_medium.h"
+#include "media/medium.h"
 #include "render/film.h"
 #include "geometry/hittable.h"
 #include "geometry/hittable_list.h"

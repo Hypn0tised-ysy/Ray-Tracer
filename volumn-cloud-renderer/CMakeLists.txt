@@ -17,6 +17,7 @@ add_library(volume_cloud_core STATIC
   integrators/legacy_surface_integrator.cpp
   integrators/surface_path_integrator.cpp
   lights/light.cpp
+  media/medium.cpp
   shading/bsdf.cpp
   render/render.cpp
   io/stb_image_impl.cpp
@@ -39,18 +40,6 @@ add_test(NAME odr_dual_tu_link COMMAND odr_dual_tu_test)
 add_executable(m1_components_test tests/m1_components_test.cpp)
 target_link_libraries(m1_components_test PRIVATE volume_cloud_core)
 add_test(NAME m1_film_camera_integrator_contract COMMAND m1_components_test)
-
-# Only the known link defect stays outside the normal build. The statistical
-# probe below is now a positive regression, with its own test-only PDF stub.
-add_library(medium_link_probe_object OBJECT EXCLUDE_FROM_ALL
-  tests/expected_fail_medium_link.cpp
-)
-target_link_libraries(medium_link_probe_object PRIVATE volume_cloud_core)
-
-add_executable(medium_link_probe EXCLUDE_FROM_ALL
-  $<TARGET_OBJECTS:medium_link_probe_object>
-)
-target_link_libraries(medium_link_probe PRIVATE volume_cloud_core)
 
 add_executable(medium_statistics_probe
   tests/medium_statistics.cpp
@@ -111,22 +100,11 @@ add_test(NAME film_allocation_errors_exit_cleanly
     -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_allocation_errors.cmake"
 )
 
-add_test(NAME expected_fail_medium_link
-  COMMAND "${CMAKE_COMMAND}"
-    "-DBUILD_DIR=${CMAKE_BINARY_DIR}"
-    "-DOBJECT_TARGET=medium_link_probe_object"
-    "-DLINK_TARGET=medium_link_probe"
-    -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_medium_link_expected_failure.cmake"
-)
-
 add_test(NAME medium_single_leaf_statistics COMMAND medium_statistics_probe)
 
-set_tests_properties(expected_fail_medium_link PROPERTIES
-  LABELS "known-defect;expected-failure"
-)
-
-foreach(test_name m2_sampling m2_geometry m2_image
-                  m3_bsdf m3_light m3_visibility m3_integrator m3_sphere_spawn)
+foreach(test_name medium_link m2_sampling m2_geometry m2_image
+                  m3_bsdf m3_light m3_visibility m3_integrator m3_sphere_spawn
+                  m4_medium m4_transmittance)
   add_executable(${test_name} tests/${test_name}.cpp)
   target_link_libraries(${test_name} PRIVATE volume_cloud_core)
   add_test(NAME ${test_name} COMMAND ${test_name})

@@ -1,5 +1,7 @@
 # 项目进度与 Roadmap
 
+**2027-01-02 · [M4.1 独立验收通过](#m41-独立验收)，M4.2 未开始。** 验收对象为 `volumn-cloud-rendering@82967ea` 上的未提交工作区（含新增文件），不是该提交本身。下一单元为 [M4.2：确定性边界与阴影透射率](architecture-review.md#m42-确定性边界与阴影透射率)，待负责人下达。见 [M4 决策](decisions.md#m4-设计决策)及[数学契约](math-conventions.md#m4-均匀介质契约)。
+
 **2026-12-26 · M3 / M3.1 独立验收通过，M4 未开始。** 验收对象是 `volumn-cloud-rendering@d3b95b7` 上的未提交实现；该提交本身只到 M2。M2 实现与验收记录提交为 `9c1dde3`，目录整理单独提交为 `d3b95b7`。M1 实现与记录分别为 `bed76b3`、`34ee771`。
 
 ## 新会话从这里开始
@@ -34,7 +36,7 @@
 | 构建隔离 | 第三册头文件跨册引用；双翻译单元链接报 76 条重复定义；根配置强制 CUDA | M0：独立配置、编译、链接与输出回归 |
 | 几何与资源 | 新版已修复运动球包围盒、平行 slab、四分之一镜头、纹理拷贝 double-free。共面等距材质选择仍未统一 | M2 通过；重叠面见下方限制 |
 | 光照估计 | Legacy 保留混合提议，M3 独立 NEE 已通过；支持静态 Quad、方向光和常量天空，非零 fuzz 仅限 Legacy | M4 扩展阴影透射率；M8 再组合重叠策略 |
-| 体事件 | 单叶 BVH 双采样已在新版修复；第二册续射线起点错误属于历史实现。新版生产路径仍缺 `sphere_pdf` 构造定义 | M4：独立介质接口、事件及权重验证，替换预期链接失败测试 |
+| 体事件 | M2 修复单叶双采样，M4.1 补齐生产构造、移除测试桩并改为正向链接测试；旧介质仍在求交中抽样，第二册续射线起点错误属于历史实现 | M4.2–M4.4：边界、自由程、事件权重与输运验证 |
 | 实验条件 | 本地 `wdas_cloud/wdas_cloud/` 已有 Disney Cloud 原始及 1/2、1/4、1/8、1/16 分辨率的 VDB 和 Hyperion、Mitsuba 样图（[Git 忽略](../.gitignore#L12)）。仅核对文件清单及说明，未验证网格；未见 [PBRT 场景](architecture-review.md#6-从官方场景反推最小需求)指定的 quarter NanoVDB 或 PBRT 参考图。历史 GPU 耗时不是受控实验 | M9–M11：资产与版本、相机光照对齐、线性参考及公平计时 |
 
 ## 持续路线图
@@ -48,7 +50,7 @@
 | M1 | 分离 Camera、Film、Scene、Integrator 和渲染循环 | 已完成，验收通过 |
 | M2 | 显式 Sampler、几何及所有权修复 | 已完成，验收通过 |
 | M3 | 表面 BSDF、光源与显式 NEE | M3.1 修复后验收通过 |
-| M4 | 均匀介质、自由程和独立透射率 | 未开始 |
+| [M4](architecture-review.md#9-m4-均匀参与介质) | 均匀介质、自由程、独立透射率与单次散射验证 | M4.1 已验收通过；M4.2–M4.4 未开始 |
 | M5 | HG、体积路径追踪和多重散射 | 未开始 |
 | M6 | 稠密标量场、三线性插值与 Ray Marching | 未开始 |
 | M7 | 全局 Majorant、Delta / Ratio Tracking | 未开始 |
@@ -185,3 +187,20 @@
 - 用首轮独立探针重新链接正式实现。最小反例方向光恢复到 √0.99，漫反射和镜面天空均为 1。距离 10、20、50 各 10,000 条方向光扫描均无误遮挡；补充验收中的运动实例、两种玻璃深度及近距离遮挡全部正确。另以独立解析式对照 320² 中心射线的线性结果，66,452 个球面像素最大绝对误差约 2.26e−11，无误差达到 1e−10 的像素。
 - 重跑混合照明、折射路径、斜 Quad 的 PDF 与可见性检查，均通过。16 组 CLI × 两种采样器的 Legacy 输出与 M2 逐字节一致。两种 NEE 场景 × 两种采样器的小图重复渲染及本机跨编译器结果一致。
 - **接手边界**：首轮记录的 Quad 绝对平行阈值仍为非阻塞旧限制。M3 只验收真空表面输运；[旧介质](../volumn-cloud-renderer/media/constant_medium.h)仍把随机事件放在求交中，[sphere_pdf 构造](../volumn-cloud-renderer/sampling/pdf.h#L23)仍缺生产定义。M4 先设计确定性边界、自由程与独立阴影 Tr，不能将测试桩当生产实现，也不能用重构前的 PPM 哈希代替介质解析验证。
+
+### M4 设计确认与接手基线
+
+**2027-01-02 · 设计确认，不是 M4 验收。** M3/M3.1 在验收后提交为 `10d0f98`，后续 `82967ea` 在新渲染器中仅启用编译命令导出。接手时从全新临时目录完成 GCC 11.4 Release / Ninja 构建，运行 `ctest --test-dir "$B" -j3 --output-on-failure --no-tests=error` 为 18/18，仍含 1 项预期链接失败，旧统计测试仍有构造桩。该次接手检查未重跑 Clang 或 Sanitizer。
+
+项目负责人确认[架构评审第 9 节](architecture-review.md#9-m4-均匀参与介质)。按 M4.1 模型、距离与解析 Tr（含旧链接缺陷收尾）→ M4.2 确定性边界与阴影 Tr → M4.3 自由程与各向同性相函数 → M4.4 受限单次散射验证分别交付。M4.1 不要求新体积图；[图像产出说明](architecture-review.md#94-回归与图像产出)为设计预期，不是已有结果。完整多次散射留到 M5。
+
+### M4.1 独立验收
+
+**2027-01-02 · Architect 独立验收通过，无阻塞项。** 依据 [M4.1 范围](architecture-review.md#m41-介质模型与解析透射率)复核[实施记录](working_progress.md#2027-01-02--m41介质模型与解析透射率)、Git diff 及未跟踪的[介质接口](../volumn-cloud-renderer/media/medium.h)、[实现](../volumn-cloud-renderer/media/medium.cpp)、[距离与属性测试](../volumn-cloud-renderer/tests/m4_medium.cpp)、[Tr 测试](../volumn-cloud-renderer/tests/m4_transmittance.cpp)和[正向链接测试](../volumn-cloud-renderer/tests/medium_link.cpp)。原三册、CUDA、场景、相机、积分器及几何实现未变。新解析接口不依赖几何求交或随机流。
+
+- **构建**：用 `git archive 82967ea volumn-cloud-renderer src/external` 重建 GCC Release 基线，18/18（含旧预期链接失败）。工作区从全新临时目录按实施记录的三套配置运行 Ninja、`cmake --build "$B" --parallel 3` 和 `ctest --test-dir "$B" -j3 -V --output-on-failure --no-tests=error`。GCC 11.4 Release、Clang 14 Release、GCC Debug ASan/UBSan 均 **20/20，全为正向测试**。未启用 LeakSanitizer；仅 Sanitizer 组跳过 96 MiB 地址空间限额子用例。
+- **独立解析探针**：三套构建分别链接实际核心库，固定 `mt19937_64` seed 73421，10,000 条斜射线 × 6 个方向缩放（$10^{-250},0.125,1,7,11,10^{250}$），同步反向缩放入口与终点。以 long double 分量平方和、原射线方程及指数函数独立计算参考。每套 60,000 段的最大绝对误差：段长约 $9.70\times10^{-16}$、位置分量 $1.73\times10^{-15}$、Tr $1.23\times10^{-16}$；分段透射率乘积与整段差约 $2.22\times10^{-16}$ 以内。另验时间、参数回算、RGB 系数守恒、Tr 与反照率无关及随机流哨兵。49 个非法输入均拒绝；有限段长溢出抛异常，真空 / 零长 / 无限段特例正确。
+- **故障注入**：临时副本中分别注入漏乘方向模长、回算漏入口、用吸收代替消光、光学厚度翻倍、漏真空特判、接受 NaN 反照率、消耗全局随机数、丢快门时间、混淆吸收与散射共 9 项，新增正式测试均正确失败。将[默认构造](../volumn-cloud-renderer/sampling/pdf.h#L23)退回只有声明时，正向链接与旧单叶统计两个翻译单元均能编译，均因缺该构造而链接失败，确认无测试桩兜底。
+- **历史回归**：三套构建的 Legacy Cornell `64 4 8 1` 与旧版逐字节一致；两套 Release 的 24 组 Legacy（默认及显式）和 8 组 NEE CLI 输出均与 GCC 基线相同，M3.1 球面扫描误判为 0。另用临时积分器记录每次 Li 与线性 Film 均值，宽 36、请求 13 spp、深度 9、seed 19/857，Cornell Legacy、Cornell NEE、Sun NEE × 两种采样器共 12 组。每套共 152,064 次采样、13,824 个像素，实收 9/13 spp，均有限非负。跨 GCC / Clang 有 80 个分量不同（最大绝对差约 $8.38\times10^{-16}$）；另重建 Clang 基线后确认两套 Release **各自与同编译器的 82967ea 逐字节一致**。
+
+**非阻塞数值限制**：[段长存为 double](../volumn-cloud-renderer/media/medium.cpp#L35)，[参数回算](../volumn-cloud-renderer/media/medium.h#L40)不保证严格复原端点。方向 $(0,0,3)$、区间 $[0,0.05]$ 时，回算末端比原上界大 1 ULP；方向模长为最小正 double、区间 $[0,0.25]$ 时，正段长小于可表示范围，舍入为零。两者不影响规定的解析 Tr 容差。M4.2 应继续用原始几何参数裁剪、推进边界，不能用长度回算重建查询上界。未验收场景介质穿越、自由程、体散射或体积图，也未运行默认大图；旧单叶统计不替代 M4.3。

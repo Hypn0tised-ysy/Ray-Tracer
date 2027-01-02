@@ -20,7 +20,7 @@ private:
 
 class sphere_pdf : public pdf {
 public:
-  sphere_pdf();
+  sphere_pdf() = default;
   double value(vec3 const &direction) const override { return 1 / (4 * PI); }
   vec3 generate(Sampler &sampler) const override {
     return sampleUnitSphere(sampler);

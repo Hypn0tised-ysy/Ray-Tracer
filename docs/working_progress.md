@@ -400,3 +400,57 @@ done
 - 16 组 CLI × 两种采样器，默认与显式 Legacy 在 GCC、Clang 下均与修复前 GCC 输出逐字节一致；Cornell 基线 SHA-256 仍为 `5ab883ea9d81a6107c624947f7ad2f5d3e5572752600784f200821cb42481463`。NEE 两场景 × 两采样器的 `54 17 10 895` 重复运行与跨编译器输出一致。
 - [修复前](../images/volumn-cloud-renderer/m3.1/sphere-before.png) 与 [修复后](../images/volumn-cloud-renderer/m3.1/sphere-refined.png)：临时 C++ 驱动调用对应版本的新积分器，320²、深度 2、每像素一条中心射线，观察点 (0,0,−50)，投影平面 z=0、宽高 2.2，白色单位球、黑背景、−Z 方向光强度 π。对单位方向 d 令 b²=2500(dₓ²+dᵧ²)，球内投影像素的解析值为 b²/50+d_z√(1−b²)。66,452 个球面像素中，线性红通道绝对误差不小于 1e−10 的个数由 22,864 降至 0，修复后最大误差约 2.26e−11。按项目显示编码写出并无损转存 PNG，未覆盖 M3 的四张历史图。
 - **待复验与限制**：请独立复核校正模式的传播、法线及远侧交点。此修复不提供任意尺度下的严格求根误差界，未处理首轮列出的 Quad 绝对阈值问题，也未进入 M4、M8。
+
+## 2027-01-02 · M4.1：介质模型与解析透射率
+
+**状态：实现完成并通过本地验证，等待 Architect Agent 独立验收。** 基线为 `volumn-cloud-rendering@82967ea`。依据工作区已确认的 [D06–D13](decisions.md#m4-设计决策)、[数学契约](math-conventions.md#m4-均匀介质契约)和[第 9.3 节 M4.1](architecture-review.md#m41-介质模型与解析透射率)。保留接手时四份设计文档的未提交改动，未提交、未推送。
+
+### 目标、文件与实现
+
+- [media/medium.h](../volumn-cloud-renderer/media/medium.h)、[media/medium.cpp](../volumn-cloud-renderer/media/medium.cpp)：新增不依赖几何求交、场景、积分器或 Sampler 的均匀非发光介质。构造时校验有限非负标量消光和有限 RGB 单次散射反照率；`propertiesAt` 按值返回常量属性。每通道散射、吸收系数为 $\sigma_t\alpha_c$、$\sigma_t(1-\alpha_c)$，单位为世界长度的倒数，真空不做除法。
+- `MediumSegment(ray, interval(t0,t1))` 按原始射线参数构造。入口为 $r(t_0)$，用方向模长把参数差转成世界距离，保留快门时间。方向模长用扩展精度 hypot 计算，避免直接平方或先取 double 倒数导致溢出。对段内有限世界距离 $s$，`at(s)` 返回世界点，`parameterAt(s)` 返回 $t_0+s/\|d\|$。拒绝无效方向、区间、非有限起点和时间；允许正无穷终点。有限段长超出 double 上限时报告溢出，不当成无界段。
+- `estimateTr` 只返回解析值 $e^{-\sigma_tD}$，不含几何遮挡、散射权重或 PDF。先判真空或零长度，再判正消光无界段，避免 $0\times\infty$。本阶段限定均匀段，无步进离散误差或 Monte Carlo 方差；浮点舍入及极厚段下溢仍存在。理论对照：[PBRT-v4 §11.2 Transmittance](https://www.pbr-book.org/4ed/Volume_Scattering/Transmittance)。
+- [sampling/pdf.h](../volumn-cloud-renderer/sampling/pdf.h)：无状态的 `sphere_pdf` 在类内提供默认构造定义。[medium_statistics.cpp](../volumn-cloud-renderer/tests/medium_statistics.cpp) 移除测试桩，不改统计判据。[CMakeLists.txt](../volumn-cloud-renderer/CMakeLists.txt) 将原 `expected_fail_medium_link.cpp` 改为默认构建的[正向链接与运行测试](../volumn-cloud-renderer/tests/medium_link.cpp)，撤下预期失败脚本和标签（历史脚本见 `82967ea:volumn-cloud-renderer/tests/check_medium_link_expected_failure.cmake`）。用 seed 1、光学厚度 64 触发旧介质命中并实际调用材质 Scatter、生成方向、检查单位长度和球面 PDF。此项只验证旧链路，不是新介质的采样实现。
+- [odr_headers.h](../volumn-cloud-renderer/tests/odr_headers.h) 将新头纳入双翻译单元测试；新增 [m4_medium.cpp](../volumn-cloud-renderer/tests/m4_medium.cpp) 和 [m4_transmittance.cpp](../volumn-cloud-renderer/tests/m4_transmittance.cpp) 两项正式 CTest。
+
+### 复现命令
+
+仓库根目录，CMake 4.3.2、Ninja 1.10.1。修改前用相同 GCC Release 配置在独立的 baseline 目录构建，18/18（含 1 项预期失败）。修改后分别全新构建：
+
+```bash
+D=$(mktemp -d)
+cmake -G Ninja -S volumn-cloud-renderer -B "$D/gcc" -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++
+cmake -G Ninja -S volumn-cloud-renderer -B "$D/clang" -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++
+cmake -G Ninja -S volumn-cloud-renderer -B "$D/san" -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_COMPILER=g++ \
+  -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie" -DCMAKE_EXE_LINKER_FLAGS=-no-pie
+for name in gcc clang san; do
+  cmake --build "$D/$name" --parallel 3
+  ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 ctest --test-dir "$D/$name" -j3 --output-on-failure --no-tests=error
+  sha256sum "$D/$name/cornell_64x64_4spp_depth8.ppm"
+done
+"$D/gcc/m4_medium"
+"$D/gcc/m4_transmittance"
+```
+
+### 实测结果与待验收项
+
+- GCC 11.4 Release、Clang 14 Release、GCC 11.4 Debug ASan/UBSan 各 **20/20，全为正向测试**。未开启 LeakSanitizer，只有 Sanitizer 组跳过 96 MiB 地址空间受限子用例。新增介质实现及两项 M4 测试用两套编译器 `-std=c++11 -Wall -Wextra -Wconversion -fsyntax-only` 检查无诊断。
+- 从 (2,−3,5) 沿 +Z，方向模长 0.125、1、7、11，区间 [1/模长,3/模长]，入口均为 (2,−3,6)，段长均为 2，时间均为 0.375。单位方向、段内点、参数回算、斜射线与模长 1e−200、1e200 的缩放测试通过。零方向、负入口、倒序、非有限参数及 RGB 各通道非法值均按预期被拒绝（合法的正无穷终点除外）。
+- 下表为测试实际输出。两套 Release 另将 17 位输出还原为 double，以 Python `Decimal.from_float` 和 60 位精度的 `exp` 对照，前五项最大绝对误差约 1.25e−17，低于 1e−10；表中极厚段的数学值非零，double 下溢为零。
+
+| 消光 | 世界段长 | 解析参考 | 实测 Tr |
+|---:|---:|---:|---:|
+| 0 | 10 | 1 | 1 |
+| 0.5 | 0 | 1 | 1 |
+| 0.5 | 2 | $e^{-1}$ | 0.36787944117144233 |
+| 1 | 2 | $e^{-2}$ | 0.1353352832366127 |
+| 2 | 5 | $e^{-10}$ | 4.5399929762484854e−5 |
+| 0.5 | +∞ | 0 | 0 |
+| 0 | +∞ | 1 | 1 |
+| 1 | 1e−12 | $e^{-10^{-12}}$ | 0.99999999999900002 |
+| 2 | 1000 | $e^{-2000}$ | 0 |
+
+- 斜射线分段相乘与整段之差为 0；长度乘 k、消光除以 k（1e−12、0.25、7、1e12）均符合容差。重复查询、改变反照率与全局 rand 序列哨兵（seed 137）通过。无新介质随机样本。旧单叶统计仍为每组 200,000 次，模长 1、7 下直接与 BVH 逐事件一致，Legacy seed 42 为 0.631555，Stratified seed 42、137 分别为 0.632285、0.632045。
+- 三套 Legacy Cornell `64 4 8 1`（16,384 个主样本）均与修改前 GCC 输出逐字节一致，SHA-256 为 `5ab883ea9d81a6107c624947f7ad2f5d3e5572752600784f200821cb42481463`。两套 Release 的 NEE Cornell / Sun × 两采样器 `54 17 10 895`（Legacy 实取 16、Stratified 实取 17 spp）与修改前 GCC 分别一致。M3.1 三组各 10,000 条方向光扫描错误数均为 0，玻璃远侧、运动实例及近距离遮挡回归通过。
+- 临时副本故障注入：恢复仅声明的构造函数，正向链接测试与单叶统计均编译成功、链接因目标符号缺失而失败。误用参数差作为段长、遗漏真空特判、光学厚度翻倍、额外调用全局 rand，分别被新测试拒绝。
+- **范围与待验收**：请独立复核距离换算、系数与解析 Tr 的极限、异常输入和无桩链接。未改旧介质求交结构、三册、CUDA、M3 几何、Scene、积分器或 CLI；不涉及 M4.2 边界与阴影、自由程、相函数或体积图。未验证其他平台、默认大图或完整体积输运。
